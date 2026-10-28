@@ -27,7 +27,7 @@ Una carpeta de codigo y varias de apoyo, sin workspace que las una:
 - **`Dockerfile` + `docker-compose.yml`** (raiz) - **servidor de revision
   interno**, no el despliegue. Compila `site/` dentro de la imagen y sirve `out/`
   mas las dos funciones con `scripts/static-server.mjs`. Va con
-  `PREVIEW_NOINDEX=1` y sin claves de Resend, asi que los formularios calculan de
+  `PREVIEW_NOINDEX=1` y sin las credenciales de Microsoft (`MS_*`), asi que los formularios calculan de
   verdad y avisan en pantalla de que no han registrado ni enviado nada.
   **Solo red interna**: lleva contenido sin aprobar y texto legal sin revisar.
 - **`claves/`** - material criptografico. **Nunca en git** (ver `.gitignore`).
@@ -264,18 +264,19 @@ que Netlify clona. Es el coste asumido, documentado en ISNLA-DOC-0008-REQ-01 §0
 |---|---|
 | Motor PBCG (`site/pbcg/src/`: `calculate.ts`, `config.ts`, `schemas.ts`, `types.ts`, `contrato.ts`) | ✅ Implementado y probado contra el «caso de oro» del Excel (37 pruebas) |
 | `POST /api/quote` y `POST /api/contact` (`site/netlify/functions/`) | ✅ Validacion, antispam, calculo, respuesta y registro sin datos personales |
-| Envio del aviso de contacto a `info@` por Resend | ✅ `_correo.ts` (API REST con `fetch`, sin SDK) y `_plantillas/aviso-contacto.ts` (ES y EN). Necesita `RESEND_API_KEY`, `RESEND_FROM` y `CONTACT_MAILBOX_TO` |
+| Envio del aviso de contacto a `operaciones@` por Microsoft Graph | ✅ `_correo.ts` (Entra ID `client_credentials` y `sendMail` por `fetch`, sin SDK) y `_plantillas/aviso-contacto.ts` (ES y EN). Sustituye a Resend (issue #2). Necesita `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_SENDER` (buzon compartido `web@`) y `CONTACT_MAILBOX_TO`; sin ellas, modo prueba. ⚠️ Sin vuelta atras: **no fusionar a `main` hasta que esas variables esten en Netlify**, o el formulario de produccion responde «modo prueba» y no envia nada |
 | Entrega del lead de la calculadora: firma JWS Ed25519, cifrado JWE RSA-OAEP-256 y envio al buzon de ingestion | ⬜ **Pendiente** - hay un `TODO` en `quote.ts`. Bloqueado por el buzon `leads-ingest@` y las claves (REQ-01, bloques B y C). Mientras siga abierto, `quote.ts` fija `enviado = false` y responde siempre `delivery: 'skipped'`: **no puede derivarse del entorno**, o el dia que exista `LEAD_MAILBOX_TO` diria «enviado» sin enviar nada. Lo cubre `quote.test.ts` |
 | Ingestion en EspoCRM | Fuera de este repositorio: correo cifrado a un importador local. El contrato esta en `contracts/` |
 
 **Son dos buzones distintos, y el correo que va a cada uno es distinto.**
-`CONTACT_MAILBOX_TO` (`info@secnorthlabs.eu`) lo lee una persona: recibe el aviso
+`CONTACT_MAILBOX_TO` (`operaciones@secnorthlabs.eu`) lo lee una persona: recibe el aviso
 maquetado, con los datos en claro y `Reply-To` apuntando al visitante.
 `LEAD_MAILBOX_TO` (`leads-ingest@`) lo lee un programa: recibe el sobre cifrado
 de MIG-02 §9, sin un solo dato legible. Cifrar el primero lo dejaria inutil para
 quien tiene que atender la consulta; maquetar el segundo solo serviria para colar
-datos personales donde no deben estar. El coste del primero es que **Resend trata
-datos personales en claro**, y por eso el asunto y las trazas siguen sin llevar
+datos personales donde no deben estar. El coste del primero es que **Microsoft 365
+trata datos personales en claro** -como encargado del tratamiento, en el propio
+tenant-, y por eso el asunto y las trazas siguen sin llevar
 ninguno (decision de Direccion del 30/07/2026).
 
 **Reglas que no se negocian:**
