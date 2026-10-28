@@ -140,3 +140,24 @@ export default async function handler(request: Request): Promise<Response> {
 
   return nada()
 }
+
+/**
+ * Ruta pública y límite de peticiones. Ver el comentario de `config` en
+ * `contact.ts`: con `path`, la función solo responde aquí y no en
+ * `/.netlify/functions/csp-report`.
+ *
+ * Este endpoint es público, sin formulario ni nada que lo ate a una persona, y cada
+ * petición que llega a la función es una ejecución y una línea de log. 60 por
+ * minuto y por IP deja de sobra para los informes de una navegación normal -un
+ * navegador manda uno por violación y una página tiene unas pocas- y corta a quien
+ * lo use para llenar los logs o gastar cuota. Es la segunda de las 2 reglas del
+ * plan Free.
+ */
+export const config = {
+  path: '/api/csp-report',
+  rateLimit: {
+    windowLimit: 60,
+    windowSize: 60,
+    aggregateBy: ['ip', 'domain'],
+  },
+}

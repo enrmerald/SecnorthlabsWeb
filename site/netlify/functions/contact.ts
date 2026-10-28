@@ -139,6 +139,43 @@ export default async function handler(request: Request): Promise<Response> {
 }
 
 /**
+ * Ruta pública y límite de peticiones de la función.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Con `path`, la función **solo** responde en `/api/contact`: la URL por defecto
+ * (`/.netlify/functions/contact`) deja de estar activa. Antes la ruta pública era
+ * una redirección de `netlify.toml` que reescribía a esa URL, y el límite colgaba
+ * de la redirección: quien llamaba a la URL de la función directamente se saltaba
+ * el límite, y con él el único freno al volumen de correos que salen del buzón.
+ *
+ * El límite vive aquí y no en `netlify.toml` porque Netlify no admite límites de
+ * funciones en el fichero de configuración, y se evalúa antes de ejecutar la
+ * función, así que lo que se corta no gasta ejecuciones ni cuota de Microsoft
+ * Graph.
+ *
+ * 20 peticiones por minuto y por IP es el valor de MIG-02 §7.2. Es holgado a
+ * propósito: detrás de una misma IP puede haber una oficina entera, y un límite
+ * estrecho cortaría a personas reales sin decirles por qué. Lo que filtra el
+ * envío automatizado no es esto sino el honeypot y la comprobación de tiempo; esto
+ * solo pone un techo al volumen. `aggregateBy: ['domain']` a secas es solo de
+ * Enterprise, de ahí `ip` + `domain`.
+ *
+ * ⚠️ El plan Free admite **2 reglas por proyecto** (5 en Pro). Esta es una, la de
+ * `csp-report` es la otra. `quote` no tiene regla propia mientras la calculadora
+ * siga retirada: si vuelve, hace falta un plan con más reglas o decidir cuál se
+ * cede. Tiene que ser un literal: Netlify lo lee del código sin ejecutarlo.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+export const config = {
+  path: '/api/contact',
+  rateLimit: {
+    windowLimit: 20,
+    windowSize: 60,
+    aggregateBy: ['ip', 'domain'],
+  },
+}
+
+/**
  * Las necesidades admitidas, tomadas de los propios ficheros de mensajes.
  *
  * ═══════════════════════════════════════════════════════════════════════════

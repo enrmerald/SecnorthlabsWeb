@@ -35,6 +35,18 @@ import {
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
+/**
+ * Ruta pública. Con `path`, la función solo responde en `/api/quote` y no en
+ * `/.netlify/functions/quote` (ver `contact.ts`).
+ *
+ * Sin `rateLimit`, a propósito y con su coste: el plan Free admite 2 reglas y las
+ * usan `contact` y `csp-report`. Mientras la calculadora siga retirada, esta
+ * función no envía nada -`delivery` es siempre `skipped`-, así que lo único que
+ * se expone es el cálculo. Al reactivarla hay que decidir qué regla se cede o
+ * pasar a un plan con más.
+ */
+export const config = { path: '/api/quote' }
+
 export default async function handler(request: Request): Promise<Response> {
   const inicio = Date.now()
 
