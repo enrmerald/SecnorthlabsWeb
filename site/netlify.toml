@@ -42,7 +42,7 @@
   force = true
 
   # Limite en el borde: corta el abuso ANTES de que se invoque la funcion, asi
-  # que no gasta ejecuciones ni cuota de Resend.
+  # que no gasta ejecuciones ni cuota de Microsoft Graph.
   #
   # ⚠️ El plan Free admite **2 reglas por proyecto** definidas en codigo (5 en
   # Pro, 100 solo en Enterprise con HP Edge). Esta es la primera; la segunda

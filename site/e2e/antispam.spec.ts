@@ -18,7 +18,7 @@ import { expect, test } from '@playwright/test'
  *
  * Se intercepta `/api/contact` en lugar de dejar que llegue: lo que se comprueba
  * es lo que el navegador ENVIA, y ademas asi la prueba no depende de que haya
- * claves de Resend ni deja avisos en ningun buzon.
+ * credenciales de Microsoft ni deja avisos en ningun buzon.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
