@@ -11,6 +11,7 @@ aqui sin romper nada.
 ```bash
 pnpm lint && pnpm typecheck && pnpm test
 pnpm check:i18n && pnpm check:routes && pnpm verify:architecture
+pnpm check:age        # ninguna version del lockfile con menos de 7 dias (consulta el registro)
 pnpm build            # incluye verify:export
 pnpm check:js         # necesita out/ construido
 pnpm test:e2e         # necesita out/ construido
@@ -71,6 +72,26 @@ una actualizacion que nadie eligio, lo que ensena a subir el techo sin mirar.
 
 Los componentes de build leen los mensajes y pasan **solo las cadenas que hacen
 falta** como props a los de cliente. No hay provider global de traduccion.
+
+## Antiguedad minima de las dependencias
+
+Ninguna version publicada hace menos de **7 dias** entra en el lockfile. Son tres
+capas, y cada una cubre el hueco de la anterior:
+
+1. `minimumReleaseAge: 10080` y `minimumReleaseAgeStrict: true` en
+   `pnpm-workspace.yaml`: pnpm no resuelve versiones recientes (falla en CI y
+   pregunta en local).
+2. El cooldown de Dependabot, para que no abra PR de algo que pnpm rechazaria.
+3. `pnpm check:age` en CI: comprueba el lockfile ya resuelto contra el registro, por
+   si alguien instalo con la barrera desactivada o edito el lockfile a mano. El
+   minimo de 7 dias esta escrito **tambien** en `scripts/check-age.mjs`: rebajar
+   solo el yaml hace fallar el CI.
+
+**Parche de seguridad urgente que aun no cumple los 7 dias:** se anade a
+`minimumReleaseAgeExclude` en `pnpm-workspace.yaml` como `nombre@version`, con un
+comentario encima con motivo, fecha de alta y fecha de retirada, en un commit
+propio. No se desactiva la barrera ni se baja el numero. `check:age` avisa cuando
+una excepcion ya cumple la antiguedad: hay que retirarla.
 
 ## Trampas conocidas
 

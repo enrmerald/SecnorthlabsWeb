@@ -9,9 +9,29 @@ packages:
   - '.'
 
 # Barrera de cadena de suministro: no resolver versiones publicadas hace menos
-# de 24 h (1440 minutos). Es la primera de las tres capas de la seccion 12.4;
-# las otras dos son el cooldown de Dependabot y el age gate propio de CI.
-minimumReleaseAge: 1440
+# de 7 dias (10080 minutos). Es la primera de las tres capas de la seccion 12.4;
+# las otras dos son el cooldown de Dependabot y `pnpm check:age`, que comprueba
+# en CI el lockfile ya resuelto (y tiene este minimo escrito tambien: rebajarlo
+# aqui sin tocar el script hace fallar el CI).
+#
+# Antes eran 24 h. Siete dias dan margen a que se detecte y retire un paquete
+# publicado con malware, que es el ataque que esta barrera existe para frenar.
+minimumReleaseAge: 10080
+
+# Estricto: si una version no cumple la antiguedad, la instalacion FALLA en CI y
+# pregunta en local, en lugar de colarla. Sin esto, pnpm 11 puede anadir la
+# version reciente a `minimumReleaseAgeExclude` por su cuenta. Se escribe aunque
+# pnpm ya lo asuma al fijar `minimumReleaseAge`, para no depender de ese efecto.
+minimumReleaseAgeStrict: true
+
+# Unica via de excepcion, para un parche de seguridad urgente que aun no cumpla
+# los 7 dias. Cada entrada va con una linea de comentario encima que dice: motivo,
+# fecha de alta y fecha de retirada prevista. `pnpm check:age` avisa cuando una
+# entrada ya cumple la antiguedad, para que se retire y no se acumulen.
+#
+#   # next 16.4.1: corrige avisos criticos (GHSA-xxxx). Alta 2026-10-29, retirar 2026-11-05.
+#   - next@16.4.1
+minimumReleaseAgeExclude: []
 
 engineStrict: true
 

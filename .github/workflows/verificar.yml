@@ -59,6 +59,12 @@ jobs:
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
 
+      # Tercera capa de la barrera de cadena de suministro: ninguna version del
+      # lockfile con menos de 7 dias sin excepcion escrita. Va justo tras instalar
+      # y antes de gastar minutos en el build: si falla, nada mas importa.
+      - name: Antiguedad minima de las dependencias
+        run: pnpm check:age
+
       # ── Rapido primero: falla en segundos y senala la linea ──
       - name: Lint
         run: pnpm lint

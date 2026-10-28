@@ -24,6 +24,7 @@
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:routes": "node scripts/check-routes.mjs",
     "check:js": "node scripts/check-js-budget.mjs",
+    "check:age": "node scripts/check-age.mjs",
     "verify:architecture": "node scripts/assert-static-architecture.mjs",
     "verify:export": "node scripts/assert-static-output.mjs",
     "correos:preview": "node scripts/correos-preview.mjs",
