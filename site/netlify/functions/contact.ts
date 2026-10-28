@@ -30,15 +30,15 @@ import { avisoContacto } from './_plantillas/aviso-contacto.ts'
  * ═══════════════════════════════════════════════════════════════════════════
  * Este flujo NO usa el sobre cifrado de MIG-02 §9, y es una decisión, no un
  * olvido. Aquel sobre existe para que un buzón que lee un programa pueda
- * alimentar EspoCRM sin que Resend ni el proveedor de correo vean los datos.
- * Aquí el destinatario es un buzón que lee una persona: cifrar el contenido lo
- * dejaría ilegible justo para quien tiene que atender la consulta.
+ * alimentar EspoCRM sin que el proveedor de correo vea los datos. Aquí el
+ * destinatario es un buzón que lee una persona: cifrar el contenido lo dejaría
+ * ilegible justo para quien tiene que atender la consulta.
  *
- * El coste asumido: Resend trata datos personales en claro (nombre, correo,
- * teléfono y mensaje). Obliga a tener el DPA aceptado y a que la política de
- * privacidad lo refleje (REQ-01 §H). Lo que sí se mantiene es la regla de no
- * poner datos personales en el asunto ni en las trazas, que es donde quedarían
- * registrados y consultables sin abrir el mensaje.
+ * El coste asumido: Microsoft 365 trata datos personales en claro (nombre,
+ * correo, teléfono y mensaje), como encargado del tratamiento. La política de
+ * privacidad tiene que reflejarlo (REQ-01 §H). Lo que sí se mantiene es la regla
+ * de no poner datos personales en el asunto ni en las trazas, que es donde
+ * quedarían registrados y consultables sin abrir el mensaje.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 export default async function handler(request: Request): Promise<Response> {
@@ -101,21 +101,16 @@ export default async function handler(request: Request): Promise<Response> {
     asunto:
       entornoActual === 'production' ? aviso.asunto : `[${entornoActual.toUpperCase()}] ${aviso.asunto}`,
     html: aviso.html,
-    texto: aviso.texto,
     // Responder al correo escribe a la persona, no al buzón. Es la diferencia
     // entre atender la consulta y tener que copiar la dirección a mano.
     responderA: peticion.contact.email,
-    idempotencia: `isnlabs/${entornoActual}/contact/${peticion.submissionId}`,
+    // Graph no tiene clave de idempotencia: si un envío se duplica, esta
+    // cabecera es lo que permite reconocerlo en el buzón.
     cabeceras: {
-      'X-ISNLabs-Schema': peticion.schemaVersion,
       'X-ISNLabs-Submission': peticion.submissionId,
       'X-ISNLabs-Type': 'contact',
       'X-ISNLabs-Environment': entornoActual,
-      // Referencia de entidad: es lo que usan los clientes de correo para no
-      // agrupar dos consultas distintas en la misma conversación.
-      'X-Entity-Ref-ID': peticion.submissionId,
     },
-    etiquetas: { type: 'contact', environment: entornoActual, schema: '1_0' },
   })
 
   if (!envio.ok) {

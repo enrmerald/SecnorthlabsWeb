@@ -80,7 +80,7 @@ export default async function handler(request: Request): Promise<Response> {
   //
   // La entrega cifrada del TODO de abajo no está implementada. Preguntar por las
   // variables de entorno hacía que `delivery` pasara a `'sent'` el día que
-  // alguien definiera `LEAD_MAILBOX_TO` -y `RESEND_API_KEY` y `RESEND_FROM` ya
+  // alguien definiera `LEAD_MAILBOX_TO` -y las variables `MS_*` del correo ya
   // están puestas en producción para el formulario de contacto-, de modo que la
   // función habría empezado a responder «enviado» sin enviar nada y cada lead se
   // habría perdido sin dejar rastro. Es justo lo contrario de lo que razona
@@ -91,7 +91,7 @@ export default async function handler(request: Request): Promise<Response> {
   const enviado = false
 
   // TODO(entrega): firmar (JWS Ed25519), cifrar (JWE RSA-OAEP-256) y enviar
-  // por Resend al buzón de ingestión, más el correo con la estimación al
+  // por correo al buzón de ingestión, más el correo con la estimación al
   // interesado. Pendiente de que exista el buzón y el dominio verificado
   // (ISNLA-DOC-0008-REQ-01, bloques A y B). Al implementarlo, `enviado` pasa a
   // ser el resultado real del envío.

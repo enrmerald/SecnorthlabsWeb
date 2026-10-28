@@ -217,6 +217,9 @@ export const buzonIngestion = () => process.env.LEAD_MAILBOX_TO
 /** Etiqueta de entorno para asunto, cabeceras y trazas. Nunca lleva datos. */
 export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const CORREO = /^[^\s@/\\?#%]+@[^\s@/\\?#%]+\.[^\s@/\\?#%]+$/
+
 /**
  * `true` si están las claves necesarias para enviar al buzón indicado.
  *
@@ -227,9 +230,23 @@ export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
  * Se pregunta por un buzón concreto y no en general porque contacto y
  * calculadora tienen destinatarios distintos: tener configurado el de contacto
  * no autoriza a enviar cotizaciones a ninguna parte.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Se comprueba el **formato** de las variables de Microsoft, no solo que
+ * existan: el tenant y el remitente se pegan en la ruta de las URL de Entra y de
+ * Graph, y un valor con `/` o `..` cambiaría a qué recurso se llama. Un error de
+ * pegado en el panel de Netlify acaba aquí, en modo prueba y a la vista, y no en
+ * una petición rara a Microsoft.
+ * ═══════════════════════════════════════════════════════════════════════════
  */
 export function puedeEnviarCorreo(buzon: string | undefined): buzon is string {
-  return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM && buzon)
+  return (
+    Boolean(buzon) &&
+    GUID.test(process.env.MS_TENANT_ID ?? '') &&
+    GUID.test(process.env.MS_CLIENT_ID ?? '') &&
+    Boolean(process.env.MS_CLIENT_SECRET) &&
+    CORREO.test(process.env.MS_SENDER ?? '')
+  )
 }
 
 /**

@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PEOR_CASO_MS, PRESUPUESTO_MS } from '../_correo.ts'
+import { PEOR_CASO_MS, PRESUPUESTO_MS, reiniciarCacheToken } from '../_correo.ts'
+import { avisoContacto } from '../_plantillas/aviso-contacto.ts'
 import handler from '../contact.ts'
 
 /**
  * Pruebas de `POST /api/contact`.
  *
- * Resend no se llama de verdad: se sustituye `fetch`. Lo que se comprueba no es
- * que Resend funcione -eso es cosa suya- sino las tres cosas que dependen de
- * nosotros y que, si se rompen, se rompen en silencio:
+ * Microsoft no se llama de verdad: se sustituye `fetch`. Lo que se comprueba no
+ * es que Entra o Graph funcionen -eso es cosa suya- sino las tres cosas que
+ * dependen de nosotros y que, si se rompen, se rompen en silencio:
  *
  * 1. Que sin claves NO se envía y se dice (`delivery: 'skipped'`).
- * 2. Que si Resend falla NO se responde «recibido».
+ * 2. Que si Microsoft falla NO se responde «recibido».
  * 3. Que ni el asunto ni las trazas llevan datos personales.
  */
 
@@ -44,12 +45,49 @@ const peticion = (cuerpo: unknown) =>
     body: JSON.stringify(cuerpo),
   })
 
-/** Respuesta de Resend cuando acepta el envío. */
-const resendOk = () =>
-  new Response(JSON.stringify({ id: 'a1b2c3' }), {
+const TENANT = '11111111-2222-3333-4444-555555555555'
+const URL_TOKEN = `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/token`
+const URL_ENVIO = 'https://graph.microsoft.com/v1.0/users/web%40secnorthlabs.eu/sendMail'
+
+const tokenOk = () =>
+  new Response(JSON.stringify({ access_token: 'tok-1', expires_in: 3599 }), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
   })
+
+/** Respuesta de Graph cuando acepta el envío: 202 y sin cuerpo. */
+const graphOk = () => new Response(null, { status: 202 })
+
+/**
+ * `fetch` falso: contesta el token a la llamada de Entra y, a la de Graph, lo que
+ * se le diga, en orden (la última se repite).
+ */
+const servidor = (...envio: Response[]) => {
+  const cola = envio.length > 0 ? [...envio] : [graphOk()]
+  return vi.fn(async (url: string) => {
+    if (url === URL_TOKEN) return tokenOk()
+    const siguiente = cola.length > 1 ? cola.shift() : cola[0]
+    return (siguiente as Response).clone()
+  })
+}
+
+type Llamada = ReturnType<typeof vi.fn>
+
+/** Las llamadas que fueron a Graph, sin contar la del token. */
+const aGraph = (llamada: Llamada) => llamada.mock.calls.filter((c) => c[0] === URL_ENVIO)
+
+/** El cuerpo, ya parseado, del primer envío a Graph. */
+const enviado = (llamada: Llamada) => {
+  const [, opciones] = aGraph(llamada)[0] as unknown as [string, RequestInit]
+  return JSON.parse(opciones.body as string) as {
+    message: {
+      subject: string
+      body: { content: string }
+      toRecipients: { emailAddress: { address: string } }[]
+      replyTo: { emailAddress: { address: string } }[]
+    }
+  }
+}
 
 let traza: string[]
 
@@ -58,23 +96,27 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation((linea: unknown) => {
     traza.push(String(linea))
   })
-  process.env.RESEND_API_KEY = 're_prueba'
-  process.env.RESEND_FROM = 'ISN Labs Web <web@secnorthlabs.eu>'
-  process.env.CONTACT_MAILBOX_TO = 'info@secnorthlabs.eu'
+  reiniciarCacheToken()
+  process.env.MS_TENANT_ID = TENANT
+  process.env.MS_CLIENT_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+  process.env.MS_CLIENT_SECRET = 'secreto-de-prueba-no-real'
+  process.env.MS_SENDER = 'web@secnorthlabs.eu'
+  process.env.CONTACT_MAILBOX_TO = 'operaciones@secnorthlabs.eu'
   process.env.MAIL_ENVIRONMENT = 'production'
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
-  delete process.env.RESEND_API_KEY
-  delete process.env.RESEND_FROM
+  for (const nombre of ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_SENDER']) {
+    delete process.env[nombre]
+  }
   delete process.env.CONTACT_MAILBOX_TO
   delete process.env.MAIL_ENVIRONMENT
 })
 
 describe('contact', () => {
-  it('envía a Resend y responde delivery: sent', async () => {
-    const llamada = vi.fn().mockResolvedValue(resendOk())
+  it('envía por Graph y responde delivery: sent', async () => {
+    const llamada = servidor()
     vi.stubGlobal('fetch', llamada)
 
     const respuesta = await handler(peticion(cuerpoValido()))
@@ -83,73 +125,78 @@ describe('contact', () => {
     expect(respuesta.status).toBe(200)
     expect(datos.delivery).toBe('sent')
     expect(datos.reference).toBe('550E8400')
-    expect(llamada).toHaveBeenCalledTimes(1)
+    // Una al token y otra al envío.
+    expect(llamada).toHaveBeenCalledTimes(2)
+    expect(aGraph(llamada)).toHaveLength(1)
 
-    const [url, opciones] = llamada.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe('https://api.resend.com/emails')
-    const enviado = JSON.parse(opciones.body as string) as Record<string, unknown>
-
+    const cuerpo = enviado(llamada)
     // El destinatario sale del entorno, nunca del cuerpo de la petición.
-    expect(enviado.to).toEqual(['info@secnorthlabs.eu'])
+    expect(cuerpo.message.toRecipients).toEqual([
+      { emailAddress: { address: 'operaciones@secnorthlabs.eu' } },
+    ])
     // Responder al aviso escribe a la persona, no al buzón.
-    expect(enviado.reply_to).toBe('maria@acme.example')
-    // Idempotencia: un doble clic no produce dos correos.
-    expect((opciones.headers as Record<string, string>)['Idempotency-Key']).toBe(
-      `isnlabs/production/contact/${SUBMISSION_ID}`,
+    expect(cuerpo.message.replyTo).toEqual([{ emailAddress: { address: 'maria@acme.example' } }])
+  })
+
+  it('el destinatario es siempre CONTACT_MAILBOX_TO aunque el cuerpo intente otro', async () => {
+    const llamada = servidor()
+    vi.stubGlobal('fetch', llamada)
+
+    // El esquema es `.strict()`: un `to` o un `recipient` es un 400, y nada sale.
+    const respuesta = await handler(
+      peticion({ ...cuerpoValido(), to: 'victima@example.com', recipient: 'victima@example.com' }),
     )
+
+    expect(respuesta.status).toBe(400)
+    expect(llamada).not.toHaveBeenCalled()
   })
 
   it('no pone datos personales en el asunto', async () => {
-    const llamada = vi.fn().mockResolvedValue(resendOk())
+    const llamada = servidor()
     vi.stubGlobal('fetch', llamada)
 
     await handler(peticion(cuerpoValido()))
 
-    const enviado = JSON.parse(
-      (llamada.mock.calls[0] as [string, RequestInit])[1].body as string,
-    ) as Record<string, string>
+    const { subject } = enviado(llamada).message
 
     for (const dato of ['María', 'García', 'maria@acme.example', '600 000 000', 'Acme']) {
-      expect(enviado.subject).not.toContain(dato)
+      expect(subject).not.toContain(dato)
     }
-    expect(enviado.subject).toContain('MSSP OT')
-    expect(enviado.subject).toContain('550E8400')
+    expect(subject).toContain('MSSP OT')
+    expect(subject).toContain('550E8400')
+    expect(subject).not.toMatch(/\p{Cc}/u)
   })
 
   it('escapa el HTML del mensaje', async () => {
-    const llamada = vi.fn().mockResolvedValue(resendOk())
+    const llamada = servidor()
     vi.stubGlobal('fetch', llamada)
 
     const cuerpo = cuerpoValido()
     cuerpo.data.message = '<img src=x onerror="alert(1)">'
     await handler(peticion(cuerpo))
 
-    const enviado = JSON.parse(
-      (llamada.mock.calls[0] as [string, RequestInit])[1].body as string,
-    ) as Record<string, string>
+    const html = enviado(llamada).message.body.content
 
-    expect(enviado.html).not.toContain('<img src=x')
-    expect(enviado.html).toContain('&lt;img src=x')
+    expect(html).not.toContain('<img src=x')
+    expect(html).toContain('&lt;img src=x')
   })
 
   it('compone el aviso en inglés cuando el envío es en inglés', async () => {
-    const llamada = vi.fn().mockResolvedValue(resendOk())
+    const llamada = servidor()
     vi.stubGlobal('fetch', llamada)
 
     const cuerpo = cuerpoValido()
     cuerpo.locale = 'en'
     await handler(peticion(cuerpo))
 
-    const enviado = JSON.parse(
-      (llamada.mock.calls[0] as [string, RequestInit])[1].body as string,
-    ) as Record<string, string>
+    const { message } = enviado(llamada)
 
-    expect(enviado.subject).toContain('Website contact')
-    expect(enviado.html).toContain('New website enquiry')
+    expect(message.subject).toContain('Website contact')
+    expect(message.body.content).toContain('New website enquiry')
   })
 
-  it('responde 503 y no dice «recibido» si Resend falla', async () => {
-    const llamada = vi.fn().mockResolvedValue(new Response('', { status: 500 }))
+  it('responde 503 y no dice «recibido» si Graph falla', async () => {
+    const llamada = servidor(new Response('', { status: 500 }))
     vi.stubGlobal('fetch', llamada)
 
     const respuesta = await handler(peticion(cuerpoValido()))
@@ -159,21 +206,66 @@ describe('contact', () => {
     expect(datos.ok).toBe(false)
     expect(datos.error).toBe('unavailable')
     // Un 5xx puede ser transitorio: se reintenta una vez, y solo una.
-    expect(llamada).toHaveBeenCalledTimes(2)
+    expect(aGraph(llamada)).toHaveLength(2)
   })
 
-  it('no reintenta un 4xx de Resend', async () => {
-    const llamada = vi.fn().mockResolvedValue(new Response('', { status: 422 }))
+  it('responde 503 si Entra rechaza el secreto, con traza fallo_correo_401 sin el cuerpo', async () => {
+    const llamada = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error_description: 'AADSTS7000222: secreto-de-prueba-no-real' }), {
+          status: 401,
+        }),
+    )
     vi.stubGlobal('fetch', llamada)
 
     const respuesta = await handler(peticion(cuerpoValido()))
 
     expect(respuesta.status).toBe(503)
     expect(llamada).toHaveBeenCalledTimes(1)
+    expect(traza).toHaveLength(1)
+    expect(traza[0]).toContain('fallo_correo_401')
+    expect(traza[0]).not.toContain('AADSTS')
+    expect(traza[0]).not.toContain('secreto-de-prueba-no-real')
   })
 
-  it('sin buzón configurado entra en modo prueba y no llama a Resend', async () => {
+  it('no reintenta un 4xx de Graph', async () => {
+    const llamada = servidor(new Response('', { status: 403 }))
+    vi.stubGlobal('fetch', llamada)
+
+    const respuesta = await handler(peticion(cuerpoValido()))
+
+    expect(respuesta.status).toBe(503)
+    expect(aGraph(llamada)).toHaveLength(1)
+  })
+
+  it('no reintenta un timeout del envío: podría haberse aceptado y duplicarse', async () => {
+    const llamada = vi.fn(async (url: string) => {
+      if (url === URL_TOKEN) return tokenOk()
+      throw new DOMException('timeout', 'AbortError')
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const respuesta = await handler(peticion(cuerpoValido()))
+
+    expect(respuesta.status).toBe(503)
+    expect(aGraph(llamada)).toHaveLength(1)
+  })
+
+  it('sin buzón configurado entra en modo prueba y no llama a Microsoft', async () => {
     delete process.env.CONTACT_MAILBOX_TO
+    const llamada = vi.fn()
+    vi.stubGlobal('fetch', llamada)
+
+    const respuesta = await handler(peticion(cuerpoValido()))
+    const datos = (await respuesta.json()) as Record<string, unknown>
+
+    expect(respuesta.status).toBe(200)
+    expect(datos.delivery).toBe('skipped')
+    expect(llamada).not.toHaveBeenCalled()
+  })
+
+  it('sin el secreto de cliente entra en modo prueba y no llama a Microsoft', async () => {
+    delete process.env.MS_CLIENT_SECRET
     const llamada = vi.fn()
     vi.stubGlobal('fetch', llamada)
 
@@ -201,7 +293,7 @@ describe('contact', () => {
   })
 
   it('no registra ningún dato personal', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(resendOk()))
+    vi.stubGlobal('fetch', servidor())
 
     await handler(peticion(cuerpoValido()))
 
@@ -215,6 +307,8 @@ describe('contact', () => {
       'Acme',
       'PLC',
       'MSSP OT',
+      'secreto-de-prueba-no-real',
+      'tok-1',
     ]) {
       expect(linea).not.toContain(dato)
     }
@@ -223,8 +317,7 @@ describe('contact', () => {
   })
 
   it('acepta un envío sin apellidos', async () => {
-    const llamada = vi.fn().mockResolvedValue(resendOk())
-    vi.stubGlobal('fetch', llamada)
+    vi.stubGlobal('fetch', servidor())
 
     const cuerpo = cuerpoValido()
     cuerpo.contact.lastName = ''
@@ -233,12 +326,30 @@ describe('contact', () => {
 
     expect(respuesta.status).toBe(200)
     expect(datos.delivery).toBe('sent')
+  })
 
-    const enviado = JSON.parse(
-      (llamada.mock.calls[0] as [string, RequestInit])[1].body as string,
-    ) as Record<string, string>
-    // El nombre no debe quedar con un espacio colgando al final.
-    expect(enviado.text).toContain('Nombre: María José\n')
+  it('el aviso no deja un espacio colgando si no hay apellidos', () => {
+    // El correo ya no lleva alternativa en texto plano (Graph no la admite), pero
+    // la plantilla sigue generándola para `correos:preview`, y es donde mejor se
+    // ve el espacio sobrante.
+    const aviso = avisoContacto({
+      referencia: '550E8400',
+      submissionId: SUBMISSION_ID,
+      locale: 'es',
+      createdAt: '2026-07-30T10:00:00.000Z',
+      entorno: 'production',
+      contacto: {
+        firstName: 'María José',
+        lastName: '',
+        company: 'Acme Industrial S.A.',
+        email: 'maria@acme.example',
+      },
+      datos: { need: 'MSSP OT' },
+      privacidad: { noticeVersion: '2026-07-28' },
+      marketing: { optIn: false, textVersion: '2026-07-28' },
+    })
+
+    expect(aviso.texto).toContain('Nombre: María José\n')
   })
 
   it('rechaza una necesidad que no esté en el desplegable', async () => {
@@ -270,7 +381,7 @@ describe('contact', () => {
   })
 
   it('conserva los saltos de línea del mensaje, que sí es multilínea', async () => {
-    const llamada = vi.fn().mockResolvedValue(resendOk())
+    const llamada = servidor()
     vi.stubGlobal('fetch', llamada)
 
     const cuerpo = cuerpoValido()
@@ -278,10 +389,7 @@ describe('contact', () => {
     const respuesta = await handler(peticion(cuerpo))
 
     expect(respuesta.status).toBe(200)
-    const enviado = JSON.parse(
-      (llamada.mock.calls[0] as [string, RequestInit])[1].body as string,
-    ) as Record<string, string>
-    expect(enviado.html).toContain('Primera línea.<br /><br />Segunda línea.')
+    expect(enviado(llamada).message.body.content).toContain('Primera línea.<br /><br />Segunda línea.')
   })
 
   it('rechaza un campo que el esquema no admite', async () => {
@@ -297,13 +405,13 @@ describe('contact', () => {
     // ═════════════════════════════════════════════════════════════════════════
     // Esto no prueba comportamiento, prueba una CUENTA, y hace falta.
     //
-    // Con 8 s por intento -lo que habia- el peor caso eran 16,4 s frente a los
-    // 10 s de una Netlify Function sincrona: la plataforma mataba la funcion
-    // antes del segundo intento y el visitante recibia un 502 en lugar del 503
-    // que este fichero comprueba con tanto cuidado tres pruebas mas arriba.
+    // Una Netlify Function sincrona dura 10 s y aqui hay el token, el envio y un
+    // segundo intento del envio. Si alguien sube un tiempo, la plataforma mata la
+    // funcion antes del segundo intento y el visitante recibe un 502 en lugar del
+    // 503 que este fichero comprueba con tanto cuidado unas pruebas mas arriba.
     //
-    // El fallo no lo cazaba nada porque los dos numeros estaban en ficheros
-    // distintos y nadie los sumaba. Ahora se suman aqui.
+    // El fallo no lo cazaria nada porque los numeros viven en otro fichero y
+    // nadie los suma. Ahora se suman aqui.
     // ═════════════════════════════════════════════════════════════════════════
     expect(PEOR_CASO_MS).toBeLessThan(PRESUPUESTO_MS)
 
