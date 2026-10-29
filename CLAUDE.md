@@ -14,8 +14,8 @@ sobrescribas.
 Una carpeta de codigo y varias de apoyo, sin workspace que las una:
 
 - **`site/`** - **todo el sitio**. Next.js 16 (App Router) con `output: 'export'`,
-  las 37 paginas estaticas, las dos Netlify Functions de ingestion y el motor
-  PBCG. Aqui ocurre todo el desarrollo.
+  las 37 paginas estaticas, las tres Netlify Functions (contacto, calculadora y
+  receptor de informes CSP) y el motor PBCG. Aqui ocurre todo el desarrollo.
 - **`contracts/`** - contrato de ingestion para EspoCRM, mapeo de enums y los
   vectores de oro del PBCG, compartidos con el servicio local de importacion, que
   es externo a este repositorio.
@@ -26,7 +26,7 @@ Una carpeta de codigo y varias de apoyo, sin workspace que las una:
   hoy. No comparte codigo con nada y no entra en ningun build.
 - **`Dockerfile` + `docker-compose.yml`** (raiz) - **servidor de revision
   interno**, no el despliegue. Compila `site/` dentro de la imagen y sirve `out/`
-  mas las dos funciones con `scripts/static-server.mjs`. Va con
+  mas las funciones con `scripts/static-server.mjs`. Va con
   `PREVIEW_NOINDEX=1` y sin las credenciales de Microsoft (`MS_*`), asi que los formularios calculan de
   verdad y avisan en pantalla de que no han registrado ni enviado nada.
   **Solo red interna**: lleva contenido sin aprobar y texto legal sin revisar.
@@ -90,7 +90,9 @@ esta en `site/content/blog/README.md`.
 ## Comandos
 
 Todo se instala y compila desde `site/` con **pnpm 11.5.0** (Node 24.18.0, ambos
-fijados en `packageManager`/`engines`). No hay CI todavia.
+fijados en `packageManager`/`engines`). El CI esta en `.github/workflows/`: `verificar.yml`
+(lint, tipos, pruebas, `check:age`, auditoria de produccion, build, presupuesto de JS y e2e),
+`codeql.yml` y `revision-dependencias.yml`. Ver «Seguridad y cadena de suministro».
 
 ```bash
 cd site
@@ -102,12 +104,13 @@ pnpm preview          # sirve out/ con scripts/static-server.mjs (no existe `nex
 
 pnpm lint             # eslint . --max-warnings=0 (`next lint` no existe en Next 16)
 pnpm typecheck        # tsc --noEmit
-pnpm test             # content:build → vitest run · 222 pruebas en 14 ficheros
-pnpm test:e2e         # playwright test · 400 pruebas en cuatro anchuras, contra out/
+pnpm test             # content:build → vitest run · 344 pruebas en 22 ficheros
+pnpm test:e2e         # playwright test · 416 pruebas en cuatro anchuras, contra out/
 
 pnpm check:i18n       # es.json y en.json, misma estructura de claves
 pnpm check:routes     # ningun RouteId sin registrar, ningun slug duplicado por idioma
-pnpm check:js         # presupuesto de JavaScript por pagina (techo 160 KB gzip; medida real 156,8)
+pnpm check:js         # presupuesto de JavaScript por pagina (techo 160 KB gzip; medida real 146,3)
+pnpm check:age       # ninguna version del lockfile con menos de 7 dias (consulta el registro de npm)
 pnpm verify:architecture  # sin codigo de servidor y sin imports de pbcg/ ni netlify/ desde src/
 pnpm verify:export        # inspecciona out/: artefacto completo y sin filtraciones
 
@@ -164,7 +167,9 @@ mientras Direccion cierra como se calcula el presupuesto (29/07/2026). Todos los
 CTA que apuntaban a ella llevan al formulario de contacto. Para reactivarla:
 poner `true` y devolver esos CTA (barra, Home, MSSP IT, catalogo IT y articulos),
 la entrada de `check:js` y las pruebas retiradas de `e2e/contexto-no-seguro.spec.ts`
-y `e2e/movil.spec.ts`.
+y `e2e/movil.spec.ts`. La funcion `quote` no tiene limite de peticiones propio (el plan
+Free admite 2 reglas y las usan `contact` y `csp-report`): al reactivarla hay que decidir
+que regla se cede o pasar a un plan con mas.
 
 **El sitio se publica en espanol y se sirve en la raiz del dominio**
 (`https://secnorthlabs.eu/contacto/`, no `/es/contacto/`). Decision de
@@ -251,6 +256,38 @@ Server Components de build no son «mas peligrosos»: son los que generan HTML s
 enviar JavaScript. `check:js` pone el techo en 160 KB gzip por pagina, y como las
 15 paginas se resuelven con una sola ruta atrapatodo, **todas cargan los mismos
 chunks**: dividir por pagina no sirve.
+
+## Seguridad y cadena de suministro
+
+**Funciones.** Cada una declara su ruta publica y su limite en su propio
+`export const config` (`path` y `rateLimit`), no en `netlify.toml`: Netlify no admite
+limites de funciones en ese fichero, y con `path` la funcion solo responde en la ruta
+publica, no en `/.netlify/functions/<nombre>`. Antes habia redirecciones `/api/*` con el
+limite colgando de ellas, y llamar a la URL de la funcion directamente lo esquivaba.
+`contact`: 20 por minuto y por IP; `csp-report`: 60. `rutas.test.ts` lo fija. **Solo se
+puede comprobar de verdad en un deploy preview**: que `/.netlify/functions/contact`
+da 404 y que mas de 20 peticiones por minuto a `/api/contact` reciben 429.
+
+**Cabeceras.** `netlify.toml` lleva una `Content-Security-Policy` **en bloqueo** con solo
+`object-src`, `base-uri`, `frame-ancestors` y `form-action` (no listan hosts, asi que no
+pueden romper una pagina), y la politica completa en `Report-Only` con sumidero en
+`/api/csp-report`. Con 'unsafe-inline' obligado por Next, un `script-src` en bloqueo no
+protegeria lo que parece. Antes de pasar la completa a bloqueo hay que anadir los hosts
+de Cookiebot; `scripts/netlify-cabeceras.test.mjs` fija el contenido.
+
+**Dependencias.** Ninguna version con menos de 7 dias entra en el lockfile: tres capas
+(pnpm `minimumReleaseAge`, cooldown de Dependabot y `pnpm check:age` en CI). Detalle y
+como pedir una excepcion en `site/CLAUDE.md`. `pnpm audit --prod --audit-level=high` va en
+el CI. Los `overrides` de `pnpm-workspace.yaml` (transitivas con aviso) no los mantiene
+Dependabot: cada uno lleva su motivo y se retira a mano.
+
+**CI.** Las acciones van fijadas por SHA con la version en el comentario, con permisos
+minimos y sin guardar credenciales (`workflows.test.mjs` lo fija). Al anadir una accion
+nueva, fijala por SHA: Dependabot la mantiene.
+
+**Canal de aviso.** `SECURITY.md` y `site/public/.well-known/security.txt` (RFC 9116).
+⚠️ `security.txt` **caduca** el 2027-04-29: una prueba falla cuando pasa su fecha. Renuevalo
+antes.
 
 ## El motor PBCG y las funciones de ingestion
 
