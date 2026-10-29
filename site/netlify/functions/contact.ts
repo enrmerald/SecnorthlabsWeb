@@ -181,7 +181,7 @@ export const config = {
  * ═══════════════════════════════════════════════════════════════════════════
  * `need` era texto libre de hasta 60 caracteres, **y va en el asunto del
  * correo**. Eso permitía a cualquiera que llamase al endpoint escribir lo que
- * quisiera en la línea de asunto de un correo que llega a `info@` con la marca
+ * quisiera en la línea de asunto de un correo que llega a `operaciones@` con la marca
  * de ISN Labs: publicidad, una orden dirigida a quien lo lea, o una dirección
  * falsa a la que responder.
  *

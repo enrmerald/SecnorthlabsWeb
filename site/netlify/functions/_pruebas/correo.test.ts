@@ -342,6 +342,36 @@ describe('enviarCorreo · errores del envío', () => {
     expect(segundo.ok).toBe(true)
     expect(llamadasA(llamada, URL_TOKEN)).toHaveLength(2)
   })
+
+  it('un 401 tardío no descarta un token más nuevo que ya está en caché', async () => {
+    // Un envío sigue en vuelo con un token viejo mientras otro ya ha renovado el
+    // token. Si el 401 del primero vaciara la caché sin mirar, tiraría el token
+    // bueno y el siguiente envío pagaría una petición a Entra que no hacía falta.
+    const tokenCon = (valor: string, expiresIn: number) =>
+      new Response(JSON.stringify({ access_token: valor, expires_in: expiresIn }), { status: 200 })
+    const tokens = [tokenCon('tok-viejo', 0), tokenCon('tok-nuevo', 3599)]
+    let rechazarViejo!: (r: Response) => void
+    const envioViejo = new Promise<Response>((r) => (rechazarViejo = r))
+
+    const llamada = vi.fn(async (url: string, init: RequestInit) => {
+      if (url === URL_TOKEN) return tokens.shift() as Response
+      const autorizacion = (init.headers as Record<string, string>).Authorization
+      return autorizacion === 'Bearer tok-viejo' ? envioViejo : aceptado()
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const enVuelo = enviarCorreo(correo())
+    await vi.waitFor(() => expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(1))
+
+    // `expires_in: 0` deja el token viejo caducado al instante: este envío pide otro.
+    expect((await enviarCorreo(correo())).ok).toBe(true)
+
+    rechazarViejo(new Response('', { status: 401 }))
+    expect(await enVuelo).toEqual({ ok: false, codigo: 401 })
+
+    expect((await enviarCorreo(correo())).ok).toBe(true)
+    expect(llamadasA(llamada, URL_TOKEN)).toHaveLength(2)
+  })
 })
 
 describe('enviarCorreo · sin configuración y sin fugas', () => {

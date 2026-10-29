@@ -214,7 +214,8 @@ export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnv
   const remitente = process.env.MS_SENDER
   if (!tenant || !cliente || !secreto || !remitente) return { ok: false, codigo: 0 }
 
-  const token = await obtenerToken(tenant, cliente, secreto)
+  const promesaToken = obtenerToken(tenant, cliente, secreto)
+  const token = await promesaToken
   if (!token.ok) return { ok: false, codigo: token.codigo }
 
   const cabeceras = Object.entries(correo.cabeceras ?? {})
@@ -250,7 +251,11 @@ export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnv
 
     // El token no valía: se descarta para que el siguiente envío pida otro, pero
     // no se reintenta aquí, porque otro token más otro envío no caben en 10 s.
-    if (resultado.codigo === 401) cacheToken = null
+    //
+    // Solo si en la caché sigue siendo ESTE token. Con envíos simultáneos, otro
+    // pudo renovarlo mientras este seguía en vuelo, y el 401 tardío tiraría un
+    // token bueno y costaría una petición a Entra que no hacía falta.
+    if (resultado.codigo === 401 && cacheToken?.promesa === promesaToken) cacheToken = null
 
     if (!resultado.reintentable) break
     if (intento === 0) await new Promise((listo) => setTimeout(listo, ESPERA_MS))
