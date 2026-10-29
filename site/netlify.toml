@@ -243,6 +243,24 @@
     # nombre del grupo se declare aqui; el `report-uri` clasico apunta a la misma
     # funcion y cubre a los navegadores que aun no implementan la Reporting API.
     Reporting-Endpoints = "csp=\"/api/csp-report\""
+    # CSP EN BLOQUEO, solo las cuatro directivas que no dependen de medir trafico.
+    # Ninguna lista hosts, asi que no hay nada que pueda romper una pagina por
+    # olvidar uno, y las cuatro estan comprobadas contra el sitio:
+    #
+    #   object-src 'none'   el sitio no usa <object>, <embed> ni <applet>.
+    #   base-uri 'self'     nada usa <base>; impide que una inyeccion de HTML
+    #                       reescriba la base de las URLs relativas.
+    #   frame-ancestors 'none'  nadie enmarca el sitio. Es la version moderna de
+    #                       X-Frame-Options: DENY, que se mantiene para los
+    #                       navegadores que no entienden la CSP.
+    #   form-action 'self'  los dos formularios mandan con fetch al mismo origen;
+    #                       sin JavaScript el envio nativo iria a la propia pagina.
+    #
+    # Lo demas (script-src, connect-src, img-src...) sigue en Report-Only mas abajo:
+    # ahi si hay que medir antes. Con 'unsafe-inline' obligado por Next, un script-src
+    # en bloqueo no daria la proteccion que parece. Cuando se pase a bloqueo, esta
+    # cabecera se absorbe en la completa.
+    Content-Security-Policy = "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     # CSP en modo informe primero. NO se pasa a bloqueo sin medir con trafico
     # real: una CSP escrita de memoria rompe la pagina en silencio.
     #
