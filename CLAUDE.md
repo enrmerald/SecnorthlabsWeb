@@ -298,3 +298,29 @@ El codigo, los comentarios, los nombres de componentes y los de fichero estan en
 **espanol**. Manten esa convencion al anadir codigo. Los comentarios explican
 **por que**, no que hace la linea de al lado: cuando una decision tiene una
 alternativa evidente que se descarto, el comentario dice cual y por que.
+
+## graphify
+
+Herramienta **local y opcional**: si `graphify-out/` existe en tu copia, es un grafo
+de conocimiento del repositorio (nodos centrales, comunidades y relaciones entre
+ficheros). **No se versiona**: `/graphify-out/` esta en `.gitignore`, es salida
+generada con su propia cache y cada persona la construye en su maquina. Tampoco se
+versiona `.claude/` (hooks y skill de graphify, que fallarian donde no este la
+herramienta). Si no existe el grafo, ignora esta seccion y busca en el codigo como
+siempre.
+
+Reglas, solo cuando `graphify-out/graph.json` existe:
+
+- Antes del primer grep, busqueda o lectura de codigo fuente para una pregunta sobre
+  el codigo, ejecuta `graphify query "<pregunta>"`, y pon esta regla en el prompt de
+  todo subagente que explore codigo. Lee ficheros en bruto solo para las lineas que el
+  grafo o una lectura previa ya hayan localizado. Usa `graphify path "<A>" "<B>"` para
+  relaciones y `graphify explain "<concepto>"` para conceptos concretos: devuelven un
+  subgrafo acotado, normalmente mucho mas pequeno que `GRAPH_REPORT.md` o un grep.
+- Si existe `graphify-out/wiki/index.md`, usalo para navegar a grandes rasgos en lugar
+  de recorrer el codigo.
+- Lee `graphify-out/GRAPH_REPORT.md` solo para una revision de arquitectura amplia o
+  cuando `query`/`path`/`explain` no den contexto suficiente.
+- Tras modificar codigo, ejecuta `graphify update .` para mantener el grafo al dia (solo
+  AST, sin coste de API).
+- El grafo puede estar desfasado respecto al codigo: ante una duda, manda el fichero.

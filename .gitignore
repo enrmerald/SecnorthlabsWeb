@@ -70,3 +70,9 @@ docs/*-metadata-*.md
 Dockerfile
 docker-compose.yml
 .dockerignore
+
+# Grafo de conocimiento de graphify: salida generada (~4 MB, con cache) de una
+# herramienta local y opcional. Anclado a la raiz y a ese directorio: un patron
+# `graphify*` suelto ignoraba cualquier fichero o carpeta que empezara asi, a
+# cualquier profundidad (por ejemplo `.claude/skills/graphify/`).
+/graphify-out/
