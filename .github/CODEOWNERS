@@ -1,0 +1,24 @@
+# Responsables de las rutas sensibles.
+#
+# Solo tiene efecto si la rama `main` exige revision de los propietarios del codigo
+# (proteccion de rama). Mientras no, documenta que rutas hay que mirar con mas
+# cuidado en un PR: lo que se publica, lo que recibe datos de internet, lo que decide
+# que dependencias entran y el propio CI.
+
+# Funciones publicas y motor economico (las tarifas no pueden llegar al navegador).
+/site/netlify/             @enrmerald
+/site/pbcg/                @enrmerald
+
+# Cabeceras, CSP, redirecciones y limites de peticiones.
+/site/netlify.toml         @enrmerald
+
+# Barrera de cadena de suministro y dependencias.
+/site/package.json         @enrmerald
+/site/pnpm-lock.yaml       @enrmerald
+/site/pnpm-workspace.yaml  @enrmerald
+/site/scripts/check-age.mjs @enrmerald
+
+# CI, Dependabot y politica de seguridad.
+/.github/                  @enrmerald
+/SECURITY.md               @enrmerald
+/site/public/.well-known/  @enrmerald

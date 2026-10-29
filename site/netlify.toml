@@ -385,6 +385,16 @@
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
 
+# security.txt (RFC 9116): texto plano y UTF-8 explicitos. La cabecera global lleva
+# `X-Content-Type-Options: nosniff`, asi que un tipo equivocado no se corregiria en
+# el navegador. Se revalida siempre: cuando se renueva la fecha de caducidad no debe
+# quedarse la vieja en cache.
+[[headers]]
+  for = "/.well-known/security.txt"
+  [headers.values]
+    Content-Type = "text/plain; charset=utf-8"
+    Cache-Control = "public, max-age=0, must-revalidate"
+
 # ── 404 unica. AL FINAL: Netlify evalua de arriba abajo y una regla comodin por
 # encima de una ruta real se la come. ────────────────────────────────────────
 [[redirects]]

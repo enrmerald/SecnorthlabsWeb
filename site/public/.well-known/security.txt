@@ -1,0 +1,6 @@
+# Politica de divulgacion de vulnerabilidades de secnorthlabs.eu (RFC 9116).
+Contact: mailto:info@secnorthlabs.eu
+Expires: 2027-04-29T00:00:00.000Z
+Preferred-Languages: es, en
+Canonical: https://secnorthlabs.eu/.well-known/security.txt
+Policy: https://github.com/enrmerald/SecnorthlabsWeb/blob/main/SECURITY.md
