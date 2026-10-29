@@ -1,0 +1,90 @@
+# Dependabot: actualizaciones de dependencias y de las acciones del CI.
+#
+# ═══════════════════════════════════════════════════════════════════════════════
+# COHERENCIA CON LA BARRERA DE ANTIGUEDAD
+#
+# `site/pnpm-workspace.yaml` impide instalar versiones publicadas hace menos de 7
+# dias (`minimumReleaseAge: 10080`) y `pnpm check:age` lo comprueba en CI. El
+# `cooldown` de aqui es la segunda capa: Dependabot no abre el PR hasta que la
+# version tiene 7 dias, para no proponer algo que pnpm rechazaria al instalarlo.
+#
+# Las actualizaciones DE SEGURIDAD de Dependabot no pasan por el cooldown (GitHub
+# las trata aparte), asi que un parche urgente llega antes de 7 dias. Si pnpm lo
+# rechaza, la salida es una excepcion escrita en `minimumReleaseAgeExclude`, con su
+# motivo y su fecha de retirada; ver `site/CLAUDE.md`. Lo que NO se hace es bajar
+# estos numeros: `site/scripts/dependabot.test.mjs` falla si el cooldown baja de
+# 7 dias o si deja de cubrir el directorio del sitio.
+#
+# Lo que Dependabot NO mantiene: los `overrides` de `pnpm-workspace.yaml`. Cada uno
+# lleva su motivo y se retira a mano cuando la cadena de dependencias ya trae el
+# parche; `pnpm audit --prod` avisa de lo que quede.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+version: 2
+
+updates:
+  # ── Dependencias del sitio ────────────────────────────────────────────────
+  # Todo vive en site/: no hay workspace en la raiz.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Europe/Madrid
+    cooldown:
+      default-days: 7
+      semver-patch-days: 7
+      semver-minor-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 5
+    # Las versiones de package.json van fijadas sin rango: `increase` sube la
+    # version fijada en lugar de ampliar un rango.
+    versioning-strategy: increase
+    commit-message:
+      prefix: 'chore(deps)'
+      prefix-development: 'chore(deps-dev)'
+    groups:
+      # Next, su configuracion de eslint y next-intl se actualizan a la vez: una
+      # version de uno sin el otro rompe el build.
+      next:
+        patterns:
+          - next
+          - eslint-config-next
+          - next-intl
+        update-types: [minor, patch]
+      react:
+        patterns:
+          - react
+          - react-dom
+          - '@types/react'
+          - '@types/react-dom'
+        update-types: [minor, patch]
+      desarrollo:
+        dependency-type: development
+        update-types: [minor, patch]
+      produccion:
+        dependency-type: production
+        update-types: [minor, patch]
+
+  # ── Acciones del CI ───────────────────────────────────────────────────────
+  # Mantiene al dia las acciones de .github/workflows/. Cuando estan fijadas por
+  # SHA (paso de endurecimiento del CI), es Dependabot quien actualiza el SHA y el
+  # comentario con la version.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Europe/Madrid
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'ci(deps)'
+    groups:
+      acciones:
+        patterns:
+          - '*'
+        update-types: [minor, patch]
