@@ -1,0 +1,42 @@
+# Revision de dependencias en cada PR.
+#
+# Compara el lockfile del PR con el de la rama base y falla si el PR ANADE o SUBE a
+# una version con un aviso de seguridad de gravedad alta o critica. Es la red de
+# seguridad para lo que `pnpm audit` no ve: audita lo que hay, esto audita lo que
+# cambia, y deja el motivo escrito en el PR antes de fusionar.
+#
+# Necesita el grafo de dependencias de GitHub, que en un repositorio publico viene
+# activado.
+
+name: Revision de dependencias
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: revision-dependencias-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  revisar:
+    name: revisar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Revisar las dependencias del PR
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: high
+          # Tambien las de desarrollo: ejecutan codigo en la maquina de build.
+          fail-on-scopes: runtime, development
+          # Sin comentario en el PR: no hace falta el permiso `pull-requests: write`.
+          comment-summary-in-pr: never

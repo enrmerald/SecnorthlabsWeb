@@ -1,0 +1,62 @@
+# Analisis estatico de seguridad con CodeQL.
+#
+# Busca vulnerabilidades en el codigo -inyecciones, XSS, uso inseguro de datos de
+# entrada...- y en los propios workflows (inyeccion en expresiones, permisos de mas).
+# Lo que mas importa aqui son las dos funciones publicas de netlify/functions/, que
+# reciben datos de internet y los convierten en un correo.
+#
+# `build-mode: none`: JavaScript/TypeScript y Actions no necesitan compilar, asi que
+# no hay que reproducir el build de Netlify aqui. El repositorio no tiene activada la
+# configuracion por defecto de code scanning, por eso hace falta este fichero.
+#
+# Va ademas de `verificar.yml` y no dentro: tiene sus propios permisos
+# (`security-events: write`) y no debe heredarlos el job que ejecuta las pruebas.
+
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Una vez a la semana aunque no haya cambios: las reglas de CodeQL se actualizan y
+  # lo que ayer no se detectaba hoy puede detectarse en codigo que no se ha tocado.
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analizar:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Para subir los resultados a la pestana Security > Code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, actions]
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Inicializar CodeQL
+        uses: github/codeql-action/init@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Analizar
+        uses: github/codeql-action/analyze@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
+        with:
+          category: /language:${{ matrix.language }}
