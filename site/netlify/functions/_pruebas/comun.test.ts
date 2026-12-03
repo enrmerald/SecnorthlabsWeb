@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buzonContacto, buzonIngestion, puedeEnviarCorreo } from '../_comun.ts'
+import { buzonContacto, buzonIngestion, correoSinConfigurar, puedeEnviarCorreo } from '../_comun.ts'
 
 /**
  * Pruebas de `puedeEnviarCorreo`.
@@ -100,6 +100,30 @@ describe('puedeEnviarCorreo', () => {
   ])('un destino que no es un único correo (%j) deja el modo prueba a la vista', (destino) => {
     definirMicrosoft()
     expect(puedeEnviarCorreo(destino)).toBe(false)
+  })
+
+  describe('correoSinConfigurar', () => {
+    it('es true solo cuando no hay nada: ni buzón ni ninguna variable', () => {
+      expect(correoSinConfigurar(undefined)).toBe(true)
+      expect(correoSinConfigurar('')).toBe(true)
+      process.env.MS_SENDER = '   '
+      expect(correoSinConfigurar('  ')).toBe(true)
+    })
+
+    it.each([...VARIABLES])('es false si solo está %s: configuración a medias', (nombre) => {
+      process.env[nombre] = 'algo'
+      expect(correoSinConfigurar(undefined)).toBe(false)
+    })
+
+    it('es false si solo hay buzón de destino', () => {
+      expect(correoSinConfigurar(BUZON)).toBe(false)
+    })
+
+    it('es false con todo configurado: lo decide puedeEnviarCorreo', () => {
+      definirMicrosoft()
+      expect(correoSinConfigurar(BUZON)).toBe(false)
+      expect(puedeEnviarCorreo(BUZON)).toBe(true)
+    })
   })
 
   it('buzonContacto y buzonIngestion quitan los espacios del valor', () => {

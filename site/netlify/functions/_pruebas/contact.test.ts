@@ -301,7 +301,10 @@ describe('contact', () => {
     expect(aGraph(llamada)).toHaveLength(1)
   })
 
-  it('sin buzón configurado entra en modo prueba y no llama a Microsoft', async () => {
+  it('sin NADA configurado entra en modo prueba, no llama a Microsoft y lo registra', async () => {
+    for (const nombre of ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_SENDER']) {
+      delete process.env[nombre]
+    }
     delete process.env.CONTACT_MAILBOX_TO
     const llamada = vi.fn()
     vi.stubGlobal('fetch', llamada)
@@ -312,20 +315,35 @@ describe('contact', () => {
     expect(respuesta.status).toBe(200)
     expect(datos.delivery).toBe('skipped')
     expect(llamada).not.toHaveBeenCalled()
+    expect(traza.join('\n')).toContain('"estado":"modo_prueba"')
   })
 
-  it('sin el secreto de cliente entra en modo prueba y no llama a Microsoft', async () => {
-    delete process.env.MS_CLIENT_SECRET
-    const llamada = vi.fn()
-    vi.stubGlobal('fetch', llamada)
+  it.each([
+    ['sin buzón de destino', () => delete process.env.CONTACT_MAILBOX_TO],
+    ['sin el secreto de cliente', () => delete process.env.MS_CLIENT_SECRET],
+    ['con un tenant que no es un GUID', () => (process.env.MS_TENANT_ID = 'contoso.onmicrosoft.com')],
+    ['con un destino con coma', () => (process.env.CONTACT_MAILBOX_TO = 'a@secnorthlabs.eu, b@secnorthlabs.eu')],
+  ])(
+    'configuración a medias o mal formada (%s): 503, traza config_invalida y no llama a Microsoft',
+    async (_caso, estropear) => {
+      estropear()
+      const llamada = vi.fn()
+      vi.stubGlobal('fetch', llamada)
 
-    const respuesta = await handler(peticion(cuerpoValido()))
-    const datos = (await respuesta.json()) as Record<string, unknown>
+      const respuesta = await handler(peticion(cuerpoValido()))
 
-    expect(respuesta.status).toBe(200)
-    expect(datos.delivery).toBe('skipped')
-    expect(llamada).not.toHaveBeenCalled()
-  })
+      // No es un modo prueba: responder `ok` perdería la consulta en silencio.
+      expect(respuesta.status).toBe(503)
+      expect(llamada).not.toHaveBeenCalled()
+      const registro = traza.join('\n')
+      expect(registro).toContain('"estado":"config_invalida"')
+      expect(registro).not.toContain('modo_prueba')
+      // La traza nunca lleva el valor de las variables.
+      for (const valor of ['contoso.onmicrosoft.com', 'secreto-de-prueba-no-real', 'b@secnorthlabs.eu']) {
+        expect(registro).not.toContain(valor)
+      }
+    },
+  )
 
   it('descarta el bot en silencio, sin enviar nada', async () => {
     const llamada = vi.fn()

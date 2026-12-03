@@ -6,6 +6,7 @@ import {
   SobreSchema,
   buzonContacto,
   camposConError,
+  correoSinConfigurar,
   entorno,
   error,
   esProbableBot,
@@ -71,14 +72,30 @@ export default async function handler(request: Request): Promise<Response> {
   const entornoActual = entorno()
 
   if (!puedeEnviarCorreo(buzon)) {
+    // Sin nada configurado es el modo prueba buscado: se valida, se responde y se
+    // declara que no se envió. Con la configuración a medias o mal formada NO: eso
+    // es un error de despliegue, y contestar `ok` perdería en silencio cada
+    // consulta real. Se responde 503, como en cualquier otro fallo de envío, y la
+    // traza lo distingue sin llevar ningún valor de las variables.
+    if (correoSinConfigurar(buzon)) {
+      registrar({
+        tipo: 'contact',
+        submissionId: peticion.submissionId,
+        locale: peticion.locale,
+        estado: 'modo_prueba',
+        ms: Date.now() - inicio,
+      })
+      return responder({ ok: true, reference: referencia, delivery: 'skipped' })
+    }
+
     registrar({
       tipo: 'contact',
       submissionId: peticion.submissionId,
       locale: peticion.locale,
-      estado: 'modo_prueba',
+      estado: 'config_invalida',
       ms: Date.now() - inicio,
     })
-    return responder({ ok: true, reference: referencia, delivery: 'skipped' })
+    return error('unavailable', 503)
   }
 
   const aviso = avisoContacto({

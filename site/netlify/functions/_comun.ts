@@ -222,8 +222,9 @@ export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
  * Un **único** correo de destino: sin `,` ni `;` (listas) ni `<` `>` («Nombre
  * <a@b.es>»). Graph recibe la dirección tal cual y, con cualquiera de esas
  * formas, responde 400 a todos los envíos: sin esta comprobación, una coma de más
- * en `CONTACT_MAILBOX_TO` daría un 503 al visitante en cada consulta en lugar de
- * un modo prueba que se ve el primer día.
+ * en `CONTACT_MAILBOX_TO` daría un 503 con traza `fallo_correo_400` en cada
+ * consulta, difícil de distinguir de una caída de Microsoft. Así el error se ve el
+ * primer día y con su propia traza (`config_invalida`, ver `contact.ts`).
  */
 const DESTINO = /^[^\s@,;<>/\\?#%]+@[^\s@,;<>/\\?#%]+\.[^\s@,;<>/\\?#%]+$/
 
@@ -250,6 +251,24 @@ export function puedeEnviarCorreo(buzon: string | undefined): buzon is string {
   // El formato de las variables de Microsoft se decide en `_correo.ts`, que es
   // quien construye las URL: aquí solo el destino, que es de cada flujo.
   return DESTINO.test(buzon ?? '') && configuracionMicrosoftValida()
+}
+
+/**
+ * `true` si **no hay nada** configurado para enviar: ni el buzón ni ninguna de las
+ * cuatro variables de Microsoft. Es el modo prueba de verdad (el contenedor de
+ * revisión, un deploy preview sin credenciales).
+ *
+ * Distingue ese caso del de la configuración **a medias o mal formada**, que no es
+ * un modo prueba sino un error: si ambos se trataran igual, un GUID mal pegado en
+ * producción respondería `ok: true, delivery: 'skipped'` a cada visitante, sin
+ * enviar nada y con una traza idéntica a la del modo prueba buscado. Quien llama
+ * decide la respuesta; esto solo lee, y nunca devuelve ni registra los valores.
+ */
+export function correoSinConfigurar(buzon: string | undefined): boolean {
+  const nombres = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_SENDER']
+  return [buzon, ...nombres.map((nombre) => process.env[nombre])].every(
+    (valor) => (valor ?? '').trim() === '',
+  )
 }
 
 /**
