@@ -41,28 +41,39 @@ const INTENTOS = 3
  */
 export function extraerPaquetes(lockfile) {
   const lineas = lockfile.split(/\r?\n/)
-  const inicio = lineas.findIndex((l) => l === 'packages:')
-  if (inicio === -1) return []
-
   const salida = new Set()
-  for (let i = inicio + 1; i < lineas.length; i++) {
-    const linea = lineas[i]
-    // Una clave de primer nivel (`snapshots:`) cierra la seccion.
-    if (/^\S/.test(linea)) break
 
-    const clave = /^ {2}(?:'([^']+)'|([^\s'][^:]*)):\s*$/.exec(linea)
-    if (!clave) continue
-    const id = clave[1] ?? clave[2]
+  // pnpm 12 escribe el lockfile en DOS documentos YAML separados por `---`: el
+  // primero con el propio pnpm (packageManagerDependencies) y el segundo con el
+  // proyecto, y cada uno lleva su `packages:`. Se recorren todos. Leer solo el
+  // primero dejaba a check:age comprobando 15 versiones en lugar de las ~550
+  // reales y pasando en verde: justo el fallo silencioso que este script existe
+  // para no tener.
+  for (let inicio = 0; inicio < lineas.length; inicio++) {
+    if (lineas[inicio] !== 'packages:') continue
 
-    const resolucion = lineas[i + 1] ?? ''
-    if (/tarball:|type: git|repo:/.test(resolucion)) continue
+    let i = inicio + 1
+    for (; i < lineas.length; i++) {
+      const linea = lineas[i]
+      // Una clave de primer nivel (`snapshots:`) o un separador de documento
+      // (`---`) cierra la seccion.
+      if (/^\S/.test(linea)) break
 
-    const arroba = id.lastIndexOf('@')
-    if (arroba <= 0) continue
-    const nombre = id.slice(0, arroba)
-    const version = id.slice(arroba + 1)
-    if (!/^\d+\.\d+\.\d+/.test(version)) continue
-    salida.add(`${nombre}@${version}`)
+      const clave = /^ {2}(?:'([^']+)'|([^\s'][^:]*)):\s*$/.exec(linea)
+      if (!clave) continue
+      const id = clave[1] ?? clave[2]
+
+      const resolucion = lineas[i + 1] ?? ''
+      if (/tarball:|type: git|repo:/.test(resolucion)) continue
+
+      const arroba = id.lastIndexOf('@')
+      if (arroba <= 0) continue
+      const nombre = id.slice(0, arroba)
+      const version = id.slice(arroba + 1)
+      if (!/^\d+\.\d+\.\d+/.test(version)) continue
+      salida.add(`${nombre}@${version}`)
+    }
+    inicio = i - 1
   }
   return [...salida].sort()
 }

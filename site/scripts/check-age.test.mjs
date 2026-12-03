@@ -47,6 +47,36 @@ snapshots:
     expect(ids).not.toContain('desde-git@2.0.0')
   })
 
+  it('lee los packages de TODOS los documentos del lockfile (pnpm 12 escribe dos)', () => {
+    const dosDocumentos = `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.6.0
+        version: 12.6.0
+
+packages:
+
+  '@pnpm/exe@12.6.0':
+    resolution: {integrity: sha512-ccc}
+
+snapshots:
+
+  '@pnpm/exe@12.6.0': {}
+
+---
+${lock}`
+    expect(extraerPaquetes(dosDocumentos)).toEqual([
+      '@babel/core@7.29.7',
+      '@pnpm/exe@12.6.0',
+      'next@16.2.12',
+    ])
+  })
+
   it('devuelve vacio si no hay seccion packages', () => {
     expect(extraerPaquetes("lockfileVersion: '9.0'\n")).toEqual([])
   })
