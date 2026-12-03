@@ -71,6 +71,28 @@ engineStrict: true
     })
   })
 
+  it('un comentario en columna 0 dentro de la lista no la corta', () => {
+    const yaml = `minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+# motivo de la primera, alta 2026-10-01, retirada 2026-10-15
+  - next@16.4.1
+# motivo de la segunda
+  - 'zod'
+engineStrict: true
+`
+    expect(leerAjustes(yaml).excepciones).toEqual(['next@16.4.1', 'zod'])
+  })
+
+  it('una clave posterior en columna 0 sigue cortando la lista', () => {
+    const yaml = `minimumReleaseAgeExclude:
+  - next@16.4.1
+# comentario suelto
+overrides:
+  - falso@1.0.0
+`
+    expect(leerAjustes(yaml).excepciones).toEqual(['next@16.4.1'])
+  })
+
   it('una lista vacia en una linea no inventa excepciones', () => {
     const yaml = 'minimumReleaseAge: 10080\nminimumReleaseAgeExclude: []\nengineStrict: true\n'
     expect(leerAjustes(yaml).excepciones).toEqual([])

@@ -92,6 +92,10 @@ export function leerAjustes(yaml) {
   if (i !== -1) {
     for (let j = i + 1; j < lineas.length; j++) {
       const l = lineas[j]
+      // Un comentario no cierra la lista, tambien en columna 0 (asi esta escrito el
+      // ejemplo de pnpm-workspace.yaml). Sin esto, las excepciones que siguen a ese
+      // comentario no se leian y `check:age` fallaba con una excepcion documentada.
+      if (/^\s*#/.test(l)) continue
       if (/^\S/.test(l)) break
       const m = /^\s+-\s+(.+?)\s*(?:#.*)?$/.exec(l)
       if (!m) continue

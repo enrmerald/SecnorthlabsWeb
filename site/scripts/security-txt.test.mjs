@@ -8,7 +8,12 @@ const txt = readFileSync(join(root, 'public', '.well-known', 'security.txt'), 'u
 const toml = readFileSync(join(root, 'netlify.toml'), 'utf8')
 const empresa = readFileSync(join(root, 'src', 'lib', 'empresa.ts'), 'utf8')
 
-const campo = (nombre) => new RegExp(`^${nombre}:\s*(.+)$`, 'm').exec(txt)?.[1].trim()
+// `\\s` y no `\s`: en una plantilla de cadena `\s` se queda en una `s` suelta, y el
+// patron real era `^Contact:s*(.+)$`. Pasaba por casualidad (`.+` se comia el
+// espacio y `trim` lo quitaba), pero un valor que empezara por «s» perdia esa letra
+// y un tabulador tras los dos puntos no se reconocia.
+const campo = (nombre, texto = txt) =>
+  new RegExp(`^${nombre}:\\s*(.+)$`, 'm').exec(texto)?.[1].trim()
 
 /**
  * Pruebas de `security.txt` (RFC 9116).
@@ -17,6 +22,22 @@ const campo = (nombre) => new RegExp(`^${nombre}:\s*(.+)$`, 'm').exec(txt)?.[1].
  * y quien quiera avisar no sabe a quien. Por eso la prueba falla cuando `Expires` ya
  * ha pasado, y tambien cuando esta a mas de un ano, que el RFC no permite.
  */
+describe('campo() (el lector de campos de security.txt)', () => {
+  it('no se come la primera letra de un valor que empieza por «s»', () => {
+    expect(campo('Policy', 'Policy: https://secnorthlabs.eu/seguridad')).toBe('https://secnorthlabs.eu/seguridad')
+    expect(campo('Preferred-Languages', 'Preferred-Languages: sv, es')).toBe('sv, es')
+  })
+
+  it('admite tabuladores y varios espacios tras los dos puntos', () => {
+    expect(campo('Contact', 'Contact:\tmailto:info@secnorthlabs.eu')).toBe('mailto:info@secnorthlabs.eu')
+    expect(campo('Contact', 'Contact:    mailto:info@secnorthlabs.eu')).toBe('mailto:info@secnorthlabs.eu')
+  })
+
+  it('sin el campo, devuelve undefined', () => {
+    expect(campo('Expires', 'Contact: mailto:info@secnorthlabs.eu')).toBeUndefined()
+  })
+})
+
 describe('security.txt', () => {
   it('tiene los campos obligatorios: Contact y Expires', () => {
     expect(campo('Contact')).toBeTruthy()
