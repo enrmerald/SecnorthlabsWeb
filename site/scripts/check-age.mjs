@@ -174,8 +174,20 @@ export function evaluar({ paquetes, tiempos, ahora, minutos, excepciones }) {
 
 // ── Red ──────────────────────────────────────────────────────────────────────
 
+/**
+ * URL del documento de un paquete en el registro.
+ *
+ * `encodeURIComponent` y no `nombre.replace('/', '%2F')`: `replace` con una cadena
+ * solo sustituye la primera aparicion, y aunque hoy un nombre solo lleva una barra
+ * (`@scope/paquete`), la funcion no puede depender de eso. Para `@scope/paquete`
+ * da `%40scope%2Fpaquete`, que el registro de npm acepta igual que `@scope%2Fpaquete`.
+ */
+export function urlRegistro(nombre) {
+  return `${REGISTRO}/${encodeURIComponent(nombre)}`
+}
+
 async function fechasDe(nombre) {
-  const url = `${REGISTRO}/${nombre.replace('/', '%2F')}`
+  const url = urlRegistro(nombre)
   let ultimo
   for (let intento = 1; intento <= INTENTOS; intento++) {
     try {

@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { MINIMO_MINUTOS, estaExcepcionado, evaluar, extraerPaquetes, leerAjustes } from './check-age.mjs'
+import {
+  MINIMO_MINUTOS,
+  estaExcepcionado,
+  evaluar,
+  extraerPaquetes,
+  leerAjustes,
+  urlRegistro,
+} from './check-age.mjs'
 
 const DIA = 86_400_000
 const ahora = Date.parse('2026-10-29T12:00:00Z')
 const hace = (dias) => new Date(ahora - dias * DIA).toISOString()
+
+describe('urlRegistro', () => {
+  it('codifica la barra de un paquete con scope', () => {
+    expect(urlRegistro('@types/node')).toBe('https://registry.npmjs.org/%40types%2Fnode')
+  })
+
+  it('deja intacto un paquete sin scope', () => {
+    expect(urlRegistro('next')).toBe('https://registry.npmjs.org/next')
+  })
+
+  it('codifica todas las barras, no solo la primera', () => {
+    expect(urlRegistro('a/b/c')).toBe('https://registry.npmjs.org/a%2Fb%2Fc')
+  })
+})
 
 describe('extraerPaquetes', () => {
   const lock = `lockfileVersion: '9.0'
