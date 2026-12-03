@@ -156,12 +156,13 @@ for (const fichero of readdirSync(join(root, 'netlify', 'functions')).sort()) {
     FUNCIONES[modulo.config.path] = nombre
     cacheFunciones.set(nombre, modulo.default)
   } catch (error) {
+    // Fatal, no un aviso: antes se seguia arrancando y la ruta de la funcion caia
+    // al 404 HTML de la pagina, que parece un problema de rutas y no un error de
+    // sintaxis o de importacion. En Netlify una funcion que no carga rompe el
+    // despliegue; el servidor de revision y las pruebas e2e deben fallar igual.
     console.error(`preview · no se pudo cargar la funcion '${nombre}':`, error)
+    process.exit(1)
   }
-}
-
-async function cargarFuncion(nombre) {
-  return cacheFunciones.get(nombre)
 }
 
 /** Traduce la peticion de Node a `Request` y la respuesta de vuelta. */
@@ -177,7 +178,7 @@ async function atenderFuncion(nombre, request, response) {
 
   let resultado
   try {
-    resultado = await (await cargarFuncion(nombre))(peticion)
+    resultado = await cacheFunciones.get(nombre)(peticion)
   } catch (error) {
     console.error(`preview · la funcion "${nombre}" ha fallado:`, error)
     response
