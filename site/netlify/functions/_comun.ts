@@ -138,6 +138,53 @@ export const textoLargo = (max: number) =>
     .refine((v) => UNA_LINEA.test(v.replace(/[\n\t]/g, '')), 'valor')
 
 /**
+ * Lee el cuerpo sin pasar de `maximoBytes`; `null` si se pasa.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Antes se hacía `await request.text()` y después se comparaba `texto.length`: el
+ * tope se aplicaba cuando el cuerpo entero ya estaba en memoria, así que no acotaba
+ * nada, y `.length` cuenta caracteres, no bytes (un texto de 20 000 `ñ` mide 40 000
+ * bytes). Ahora se rechaza por `Content-Length` sin leer y -porque esa cabecera la
+ * declara quien envía y puede faltar o mentir- también se corta la lectura en cuanto
+ * los bytes recibidos pasan del tope.
+ *
+ * Es la misma lectura que ya tenía `csp-report`; vive aquí para que las funciones
+ * compartan una sola y no haya que corregir el mismo fallo dos veces.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+export async function leerCuerpoAcotado(
+  request: Request,
+  maximoBytes: number,
+): Promise<string | null> {
+  const declarado = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declarado) && declarado > maximoBytes) return null
+
+  const lector = request.body?.getReader()
+  if (!lector) return ''
+
+  const trozos: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await lector.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maximoBytes) {
+      await lector.cancel().catch(() => {})
+      return null
+    }
+    trozos.push(value)
+  }
+
+  const entero = new Uint8Array(total)
+  let desplazamiento = 0
+  for (const trozo of trozos) {
+    entero.set(trozo, desplazamiento)
+    desplazamiento += trozo.byteLength
+  }
+  return new TextDecoder().decode(entero)
+}
+
+/**
  * Comprobaciones que preceden a cualquier validación de contenido.
  *
  * Devuelve una `Response` si hay que rechazar, o el cuerpo ya parseado.
@@ -154,13 +201,8 @@ export async function validarPeticion(
     return { rechazo: error('validation', 415) }
   }
 
-  const declarado = Number(request.headers.get('content-length') ?? '0')
-  if (declarado > TAMANO_MAXIMO_BYTES) return { rechazo: error('validation', 413) }
-
-  const texto = await request.text()
-  // Se comprueba también el tamaño real: `Content-Length` lo pone el cliente y
-  // puede mentir o faltar.
-  if (texto.length > TAMANO_MAXIMO_BYTES) return { rechazo: error('validation', 413) }
+  const texto = await leerCuerpoAcotado(request, TAMANO_MAXIMO_BYTES)
+  if (texto === null) return { rechazo: error('validation', 413) }
 
   // Mismo origen. `Sec-Fetch-Site` lo pone el navegador y no se puede falsear
   // desde JavaScript de página; `Origin` sí, pero sumarlos sube el coste de un

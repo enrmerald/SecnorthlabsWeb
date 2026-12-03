@@ -1,4 +1,4 @@
-import { CABECERAS, registrar } from './_comun.ts'
+import { CABECERAS, leerCuerpoAcotado, registrar } from './_comun.ts'
 
 /**
  * `POST /api/csp-report` - sumidero de los informes de la CSP.
@@ -107,45 +107,6 @@ function normalizar(cuerpo: unknown): Array<{ directiva: string; bloqueado: stri
 /** Tope de cuerpo. Un informe legitimo no llega ni de lejos. */
 const TAMANO_MAXIMO_BYTES = 16 * 1024
 
-/**
- * Lee el cuerpo sin pasar de `TAMANO_MAXIMO_BYTES`; `null` si se pasa.
- *
- * Antes se hacia `await request.text()` y despues se comparaba la longitud: el tope
- * se aplicaba cuando el cuerpo entero ya estaba en memoria, asi que no acotaba
- * nada, y `.length` cuenta caracteres, no bytes. Ahora se rechaza por
- * `Content-Length` sin leer, y -porque esa cabecera la declara quien envia y puede
- * faltar o mentir- tambien se corta la lectura en cuanto los bytes recibidos pasan
- * del tope.
- */
-async function leerAcotado(request: Request): Promise<string | null> {
-  const declarado = Number(request.headers.get('content-length'))
-  if (Number.isFinite(declarado) && declarado > TAMANO_MAXIMO_BYTES) return null
-
-  const lector = request.body?.getReader()
-  if (!lector) return ''
-
-  const trozos: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await lector.read()
-    if (done) break
-    total += value.byteLength
-    if (total > TAMANO_MAXIMO_BYTES) {
-      await lector.cancel().catch(() => {})
-      return null
-    }
-    trozos.push(value)
-  }
-
-  const entero = new Uint8Array(total)
-  let desplazamiento = 0
-  for (const trozo of trozos) {
-    entero.set(trozo, desplazamiento)
-    desplazamiento += trozo.byteLength
-  }
-  return new TextDecoder().decode(entero)
-}
-
 export default async function handler(request: Request): Promise<Response> {
   // Siempre 204, pase lo que pase. Un navegador que manda un informe no espera
   // respuesta y no hay nada que pueda hacer con un error: devolver 4xx solo
@@ -154,7 +115,7 @@ export default async function handler(request: Request): Promise<Response> {
 
   if (request.method !== 'POST') return nada()
 
-  const bruto = await leerAcotado(request)
+  const bruto = await leerCuerpoAcotado(request, TAMANO_MAXIMO_BYTES)
   if (bruto === null) return nada()
 
   let cuerpo: unknown

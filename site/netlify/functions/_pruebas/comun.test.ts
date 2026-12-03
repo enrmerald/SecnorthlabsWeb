@@ -1,5 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { buzonContacto, buzonIngestion, correoSinConfigurar, puedeEnviarCorreo } from '../_comun.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  buzonContacto,
+  buzonIngestion,
+  correoSinConfigurar,
+  puedeEnviarCorreo,
+  validarPeticion,
+} from '../_comun.ts'
 
 /**
  * Pruebas de `puedeEnviarCorreo`.
@@ -136,5 +142,90 @@ describe('puedeEnviarCorreo', () => {
       delete process.env.CONTACT_MAILBOX_TO
       delete process.env.LEAD_MAILBOX_TO
     }
+  })
+})
+
+/**
+ * Tope de cuerpo de `validarPeticion` (32 KB, en BYTES).
+ *
+ * Antes se leia el cuerpo entero y se comparaba `texto.length`, que cuenta
+ * caracteres: un cuerpo de dos bytes por caracter podia doblar el tope sin que
+ * nada lo notara.
+ */
+describe('validarPeticion: tope de cuerpo', () => {
+  const TOPE = 32 * 1024
+
+  const post = (cuerpo: BodyInit | null, cabeceras: Record<string, string> = {}) =>
+    new Request('https://www.secnorthlabs.eu/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...cabeceras },
+      body: cuerpo,
+    })
+
+  /** JSON valido de exactamente `bytes` bytes, con relleno de `ñ` (2 bytes cada una). */
+  const jsonDe = (bytes: number) => {
+    const base = new TextEncoder().encode('{"x":""}').byteLength
+    const relleno = Math.floor((bytes - base) / 2)
+    const cuerpo = JSON.stringify({ x: 'ñ'.repeat(relleno) })
+    return cuerpo
+  }
+
+  it('acepta un cuerpo justo en el tope', async () => {
+    const cuerpo = jsonDe(TOPE)
+    expect(new TextEncoder().encode(cuerpo).byteLength).toBeLessThanOrEqual(TOPE)
+
+    const resultado = await validarPeticion(post(cuerpo))
+
+    expect('cuerpo' in resultado).toBe(true)
+  })
+
+  it('rechaza con 413 un cuerpo multibyte que pasa del tope en bytes aunque no en caracteres', async () => {
+    // 20 000 caracteres de dos bytes: 20 000 < 32 768 caracteres, 40 000 > 32 768 bytes.
+    const cuerpo = JSON.stringify({ x: 'ñ'.repeat(20_000) })
+    expect(cuerpo.length).toBeLessThan(TOPE)
+    expect(new TextEncoder().encode(cuerpo).byteLength).toBeGreaterThan(TOPE)
+
+    const resultado = await validarPeticion(post(cuerpo))
+
+    expect('rechazo' in resultado && resultado.rechazo.status).toBe(413)
+  })
+
+  it('rechaza por Content-Length declarado sin leer el cuerpo', async () => {
+    const solicitud = post('{}', { 'Content-Length': String(TOPE + 1) })
+    const leer = vi.spyOn(solicitud.body as ReadableStream, 'getReader')
+
+    const resultado = await validarPeticion(solicitud)
+
+    expect('rechazo' in resultado && resultado.rechazo.status).toBe(413)
+    expect(leer).not.toHaveBeenCalled()
+  })
+
+  it('corta la lectura de un cuerpo sin Content-Length que pasa del tope', async () => {
+    let enviados = 0
+    const flujo = new ReadableStream<Uint8Array>({
+      pull(control) {
+        if (enviados >= 200) return control.close()
+        enviados++
+        control.enqueue(new TextEncoder().encode('x'.repeat(1024)))
+      },
+    })
+    const solicitud = new Request('https://www.secnorthlabs.eu/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: flujo,
+      duplex: 'half',
+    } as RequestInit)
+
+    const resultado = await validarPeticion(solicitud)
+
+    expect('rechazo' in resultado && resultado.rechazo.status).toBe(413)
+    // 200 KB en total: la lectura se paro muy por debajo.
+    expect(enviados).toBeLessThan(60)
+  })
+
+  it('un cuerpo que no es JSON sigue dando 400, no 413', async () => {
+    const resultado = await validarPeticion(post('no es json'))
+
+    expect('rechazo' in resultado && resultado.rechazo.status).toBe(400)
   })
 })
