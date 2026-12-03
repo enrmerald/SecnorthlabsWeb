@@ -144,6 +144,32 @@ export type ResultadoEnvio =
   | { ok: true; id: string }
   | { ok: false; codigo: number; detalle?: string }
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const CORREO = /^[^\s@/\\?#%]+@[^\s@/\\?#%]+\.[^\s@/\\?#%]+$/
+
+/**
+ * Variables de Microsoft sin los espacios que se cuelan al pegarlas, o `null` si
+ * falta alguna o tiene un formato que no sea el esperado.
+ *
+ * `trim` porque un espacio o un salto de línea pegado en el panel de Netlify es
+ * el error más corriente, y no se ve. El formato se comprueba, y no solo que
+ * existan, porque tenant y remitente se pegan en la ruta de las URL de Entra y de
+ * Graph: un valor con `/` o `..` cambiaría a qué recurso se llama.
+ */
+function leerConfiguracionMicrosoft() {
+  const tenant = (process.env.MS_TENANT_ID ?? '').trim()
+  const cliente = (process.env.MS_CLIENT_ID ?? '').trim()
+  const secreto = (process.env.MS_CLIENT_SECRET ?? '').trim()
+  const remitente = (process.env.MS_SENDER ?? '').trim()
+  if (!GUID.test(tenant) || !GUID.test(cliente) || secreto === '' || !CORREO.test(remitente)) {
+    return null
+  }
+  return { tenant, cliente, secreto, remitente }
+}
+
+/** ¿Están las cuatro variables de Microsoft y con formato válido? Una sola fuente de la regla. */
+export const configuracionMicrosoftValida = (): boolean => leerConfiguracionMicrosoft() !== null
+
 /** Interno: `caducaEn` es el instante (ms) a partir del cual no hay que usarlo. */
 type ResultadoToken =
   | { ok: true; valor: string; caducaEn: number }
@@ -163,16 +189,15 @@ export function reiniciarCacheToken(): void {
   cacheToken = null
 }
 
-function obtenerToken(
-  tenant: string,
-  cliente: string,
-  secreto: string,
-  tiempoMs: number,
-): Promise<ResultadoToken> {
+function obtenerToken(tenant: string, cliente: string, secreto: string): Promise<ResultadoToken> {
   if (cacheToken && Date.now() < cacheToken.caducaEn) return cacheToken.promesa
 
+  // La petición lleva siempre `TOKEN_MS`, no lo que le quede de plazo a quien la
+  // abre: la promesa se comparte con los envíos simultáneos, y si heredaran el
+  // recorte del primero, un plazo casi gastado de ese primero haría fallar a
+  // otros que aún tienen margen. Cada llamador acota SU espera con `conPlazo`.
   const entrada = {
-    promesa: pedirToken(tenant, cliente, secreto, tiempoMs),
+    promesa: pedirToken(tenant, cliente, secreto, TOKEN_MS),
     caducaEn: Number.POSITIVE_INFINITY,
   }
   cacheToken = entrada
@@ -281,20 +306,18 @@ export function esSeguroReintentar(estado: number, retryAfter: number | null): b
  * decisión no es de esta capa.
  */
 export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnvio> {
-  // `trim` porque un espacio o un salto de línea pegado con el valor en el panel
-  // de Netlify es el error más corriente, y no se ve: con un GUID mal pegado todo
-  // «funciona» salvo que el envío no sale.
-  const tenant = process.env.MS_TENANT_ID?.trim()
-  const cliente = process.env.MS_CLIENT_ID?.trim()
-  const secreto = process.env.MS_CLIENT_SECRET?.trim()
-  const remitente = process.env.MS_SENDER?.trim()
-  if (!tenant || !cliente || !secreto || !remitente) return { ok: false, codigo: 0 }
+  // Se valida aquí y no solo en quien llama: tenant y remitente van en la ruta de
+  // las URL, y esta es la capa que las construye. Un segundo llamador (la entrega
+  // del lead) no puede saltarse la comprobación por olvido.
+  const configuracion = leerConfiguracionMicrosoft()
+  if (!configuracion) return { ok: false, codigo: 0 }
+  const { tenant, cliente, secreto, remitente } = configuracion
 
   const plazo = Date.now() + PLAZO_MS
   const restante = () => plazo - Date.now()
 
-  let promesaToken = obtenerToken(tenant, cliente, secreto, Math.min(TOKEN_MS, restante()))
-  let token = await promesaToken
+  let promesaToken = obtenerToken(tenant, cliente, secreto)
+  let token = await conPlazo(promesaToken, Math.min(TOKEN_MS, restante()))
   if (!token.ok) return fallo(token)
 
   const cabeceras = Object.entries(correo.cabeceras ?? {})
@@ -341,18 +364,35 @@ export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnv
     const repetible = sinAutenticar || esSeguroReintentar(resultado.codigo, resultado.retryAfter)
     if (!repetible || intento === INTENTOS - 1) break
 
-    await new Promise((listo) => setTimeout(listo, ESPERA_MS))
+    // Se espera lo que pida `Retry-After` (como mucho `MAX_RETRY_AFTER_S`, que es
+    // lo que cabe en el plazo) y nunca menos de `ESPERA_MS`. Reintentar antes de
+    // lo que Microsoft dijo solo provoca otro 429. En un 401 no hay cabecera.
+    const espera = Math.max(ESPERA_MS, (resultado.retryAfter ?? 0) * 1000)
+    await new Promise((listo) => setTimeout(listo, espera))
     if (restante() < INTENTO_MIN_MS) break
 
     if (sinAutenticar) {
-      promesaToken = obtenerToken(tenant, cliente, secreto, Math.min(TOKEN_MS, restante()))
-      token = await promesaToken
+      promesaToken = obtenerToken(tenant, cliente, secreto)
+      token = await conPlazo(promesaToken, Math.min(TOKEN_MS, restante()))
       if (!token.ok) return fallo(token)
       if (restante() < INTENTO_MIN_MS) break
     }
   }
 
   return fallo(ultimo)
+}
+
+/**
+ * Espera una promesa de token como mucho `ms`; pasado ese tiempo devuelve un
+ * fallo de red (`codigo: 0`) sin cancelar la petición compartida, que otros
+ * envíos pueden seguir esperando.
+ */
+function conPlazo(promesa: Promise<ResultadoToken>, ms: number): Promise<ResultadoToken> {
+  let temporizador: ReturnType<typeof setTimeout> | undefined
+  const limite = new Promise<ResultadoToken>((resolver) => {
+    temporizador = setTimeout(() => resolver({ ok: false, codigo: 0 }), Math.max(ms, 0))
+  })
+  return Promise.race([promesa, limite]).finally(() => clearTimeout(temporizador))
 }
 
 /** Resultado de fallo sin los campos internos, y sin `detalle` si no lo hay. */

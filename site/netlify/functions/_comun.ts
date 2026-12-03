@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { configuracionMicrosoftValida } from './_correo.ts'
 
 /**
  * Piezas compartidas por las funciones de ingestión.
@@ -217,9 +218,6 @@ export const buzonIngestion = () => process.env.LEAD_MAILBOX_TO?.trim()
 /** Etiqueta de entorno para asunto, cabeceras y trazas. Nunca lleva datos. */
 export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
 
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CORREO = /^[^\s@/\\?#%]+@[^\s@/\\?#%]+\.[^\s@/\\?#%]+$/
-
 /**
  * Un **único** correo de destino: sin `,` ni `;` (listas) ni `<` `>` («Nombre
  * <a@b.es>»). Graph recibe la dirección tal cual y, con cualquiera de esas
@@ -228,9 +226,6 @@ const CORREO = /^[^\s@/\\?#%]+@[^\s@/\\?#%]+\.[^\s@/\\?#%]+$/
  * un modo prueba que se ve el primer día.
  */
 const DESTINO = /^[^\s@,;<>/\\?#%]+@[^\s@,;<>/\\?#%]+\.[^\s@,;<>/\\?#%]+$/
-
-/** Lee una variable de Microsoft sin los espacios que se cuelan al pegarla. */
-const variable = (nombre: string) => (process.env[nombre] ?? '').trim()
 
 /**
  * `true` si están las claves necesarias para enviar al buzón indicado.
@@ -252,13 +247,9 @@ const variable = (nombre: string) => (process.env[nombre] ?? '').trim()
  * ═══════════════════════════════════════════════════════════════════════════
  */
 export function puedeEnviarCorreo(buzon: string | undefined): buzon is string {
-  return (
-    DESTINO.test(buzon ?? '') &&
-    GUID.test(variable('MS_TENANT_ID')) &&
-    GUID.test(variable('MS_CLIENT_ID')) &&
-    variable('MS_CLIENT_SECRET') !== '' &&
-    CORREO.test(variable('MS_SENDER'))
-  )
+  // El formato de las variables de Microsoft se decide en `_correo.ts`, que es
+  // quien construye las URL: aquí solo el destino, que es de cada flujo.
+  return DESTINO.test(buzon ?? '') && configuracionMicrosoftValida()
 }
 
 /**

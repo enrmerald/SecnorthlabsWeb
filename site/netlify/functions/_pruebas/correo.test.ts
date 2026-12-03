@@ -470,6 +470,77 @@ describe('enviarCorreo · tiempos y plazo', () => {
     // Quedan 8000 - 4000 = 4000 ms, menos que los 5000 del envío.
     expect(tiempos.mock.calls.map((c) => c[0])).toEqual([2000, 4000])
   })
+
+  /**
+   * Las esperas entre intentos (≤ 1 s) se ejecutan al instante y se anotan; los
+   * temporizadores largos, como el del plazo del token, siguen siendo reales.
+   */
+  function anotarEsperas() {
+    const esperas: number[] = []
+    const real = globalThis.setTimeout
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms?: number,
+      ...resto: unknown[]
+    ) => {
+      if (ms !== undefined && ms <= 1000) {
+        esperas.push(ms)
+        fn()
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      }
+      return real(fn, ms, ...(resto as []))
+    }) as typeof setTimeout)
+    return esperas
+  }
+
+  it('429 con Retry-After de 1 s espera 1000 ms antes del segundo intento', async () => {
+    const esperas = anotarEsperas()
+    vi.stubGlobal(
+      'fetch',
+      simular({ envio: [new Response('', { status: 429, headers: { 'Retry-After': '1' } }), aceptado()] }),
+    )
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado.ok).toBe(true)
+    expect(esperas).toEqual([1000])
+  })
+
+  it('429 sin Retry-After espera solo los 400 ms de base', async () => {
+    const esperas = anotarEsperas()
+    vi.stubGlobal('fetch', simular({ envio: [new Response('', { status: 429 }), aceptado()] }))
+
+    await enviarCorreo(correo())
+
+    expect(esperas).toEqual([400])
+  })
+
+  it('503 con Retry-After: 0 no espera menos de los 400 ms de base', async () => {
+    const esperas = anotarEsperas()
+    vi.stubGlobal(
+      'fetch',
+      simular({ envio: [new Response('', { status: 503, headers: { 'Retry-After': '0' } }), aceptado()] }),
+    )
+
+    await enviarCorreo(correo())
+
+    expect(esperas).toEqual([400])
+  })
+
+  it('un token que no contesta no deja colgado al envío más allá de su plazo', async () => {
+    vi.useFakeTimers()
+    // La petición compartida no responde nunca (ni siquiera aborta): quien espera
+    // el token debe soltarse a los 2 s por su cuenta.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    )
+
+    const envio = enviarCorreo(correo())
+    await vi.advanceTimersByTimeAsync(2001)
+
+    expect(await envio).toEqual({ ok: false, codigo: 0 })
+  })
 })
 
 describe('enviarCorreo · diagnóstico sin fugas', () => {
@@ -564,6 +635,23 @@ describe('enviarCorreo · sin configuración y sin fugas', () => {
       expect(llamada).not.toHaveBeenCalled()
     },
   )
+
+  it.each([
+    ['MS_TENANT_ID', '../otro-tenant'],
+    ['MS_TENANT_ID', 'contoso.onmicrosoft.com'],
+    ['MS_CLIENT_ID', 'no-es-un-guid'],
+    ['MS_SENDER', 'a/b@secnorthlabs.eu'],
+    ['MS_SENDER', 'sin-arroba'],
+  ])('con %s mal formado (%s) no llama a nadie: ni a Entra ni a Graph', async (nombre, valor) => {
+    process.env[nombre] = valor
+    const llamada = vi.fn()
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado).toEqual({ ok: false, codigo: 0 })
+    expect(llamada).not.toHaveBeenCalled()
+  })
 
   it('no escribe nada en la consola, ni siquiera cuando falla', async () => {
     vi.stubGlobal(
