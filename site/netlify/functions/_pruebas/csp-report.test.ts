@@ -118,4 +118,83 @@ describe('csp-report', () => {
     expect(respuesta.status).toBe(204)
     expect(traza).toHaveLength(0)
   })
+
+  const informe = JSON.stringify({
+    'csp-report': {
+      'effective-directive': 'script-src',
+      'blocked-uri': 'https://malo.example/x.js',
+      'document-uri': 'https://www.secnorthlabs.eu/es/contacto/',
+    },
+  })
+
+  it('rechaza por Content-Length sin leer el cuerpo', async () => {
+    const solicitud = new Request('https://www.secnorthlabs.eu/api/csp-report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/csp-report', 'Content-Length': String(17 * 1024) },
+      body: informe,
+    })
+    const leer = vi.spyOn(solicitud.body as ReadableStream, 'getReader')
+
+    const respuesta = await handler(solicitud)
+
+    expect(respuesta.status).toBe(204)
+    expect(leer).not.toHaveBeenCalled()
+    expect(traza).toHaveLength(0)
+  })
+
+  it('corta la lectura cuando un cuerpo sin Content-Length pasa del tope', async () => {
+    // Sin longitud declarada (o con una mentira): lo unico que acota es la lectura.
+    let enviados = 0
+    const flujo = new ReadableStream<Uint8Array>({
+      pull(control) {
+        if (enviados >= 100) return control.close()
+        enviados++
+        control.enqueue(new TextEncoder().encode('x'.repeat(1024)))
+      },
+    })
+    const solicitud = new Request('https://www.secnorthlabs.eu/api/csp-report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/csp-report' },
+      body: flujo,
+      duplex: 'half',
+    } as RequestInit)
+
+    const respuesta = await handler(solicitud)
+
+    expect(respuesta.status).toBe(204)
+    expect(traza).toHaveLength(0)
+    // 100 KB en total: se ha parado muy por debajo.
+    expect(enviados).toBeLessThan(30)
+  })
+
+  it('el tope es de bytes, no de caracteres', async () => {
+    // 9000 caracteres de dos bytes: 9000 < 16384 caracteres, pero 18000 bytes.
+    const respuesta = await handler(peticion('ñ'.repeat(9000)))
+
+    expect(respuesta.status).toBe(204)
+    expect(traza).toHaveLength(0)
+  })
+
+  it('un informe legitimo justo bajo el tope se sigue registrando', async () => {
+    const relleno = 'a'.repeat(16 * 1024 - informe.length - 40)
+    const cuerpo = JSON.stringify({
+      ...JSON.parse(informe),
+      relleno,
+    })
+    expect(new TextEncoder().encode(cuerpo).byteLength).toBeLessThanOrEqual(16 * 1024)
+
+    const respuesta = await handler(peticion(cuerpo))
+
+    expect(respuesta.status).toBe(204)
+    expect(traza.join('\n')).toContain('script-src')
+  })
+
+  it('una peticion POST sin cuerpo responde 204 sin registrar', async () => {
+    const respuesta = await handler(
+      new Request('https://www.secnorthlabs.eu/api/csp-report', { method: 'POST' }),
+    )
+
+    expect(respuesta.status).toBe(204)
+    expect(traza).toHaveLength(0)
+  })
 })
