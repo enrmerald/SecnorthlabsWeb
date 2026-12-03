@@ -109,7 +109,7 @@ pnpm test:e2e         # playwright test · 416 pruebas en cuatro anchuras, contr
 
 pnpm check:i18n       # es.json y en.json, misma estructura de claves
 pnpm check:routes     # ningun RouteId sin registrar, ningun slug duplicado por idioma
-pnpm check:js         # presupuesto de JavaScript por pagina (techo 160 KB gzip; medida real 146,3)
+pnpm check:js         # presupuesto de JavaScript por pagina (techo 160 KB gzip; medida real 146,1)
 pnpm check:age       # ninguna version del lockfile con menos de 7 dias (consulta el registro de npm)
 pnpm verify:architecture  # sin codigo de servidor y sin imports de pbcg/ ni netlify/ desde src/
 pnpm verify:export        # inspecciona out/: artefacto completo y sin filtraciones

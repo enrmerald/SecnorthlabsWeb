@@ -66,7 +66,7 @@ HTML sin enviar JavaScript.
 Las 15 paginas se resuelven con una sola ruta atrapatodo, asi que **todas cargan
 los mismos chunks**: dividir por pagina no reduce nada, y `next/dynamic` sobre
 los dos formularios se probo y salio 0,6 KB peor. El techo de `check:js` son
-**160 KB gzip** y la medida real es 146,3: unos 13 KB de holgura, que estan para
+**160 KB gzip** y la medida real es 146,1: unos 13 KB de holgura, que estan para
 absorber un parche de React o de Next, **no para gastarlos** (con `next` 16.2 eran
 156,8 y 3 KB; subir a 16.4 los libero, y no por eso se gastan). Un componente de
 cliente nuevo se mide antes y se decide con el numero delante. Antes el techo
