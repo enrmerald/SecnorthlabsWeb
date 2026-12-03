@@ -55,7 +55,7 @@ jobs:
           # guardado en .git/config, donde lo leeria cualquier paso posterior.
           persist-credentials: false
 
-      # Corepack respeta el `packageManager` de package.json (pnpm 11.5.0), asi
+      # Corepack respeta el `packageManager` de package.json (pnpm 12.6.0), asi
       # que la version no se declara dos veces.
       - name: Habilitar corepack
         run: corepack enable

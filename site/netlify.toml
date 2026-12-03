@@ -11,8 +11,8 @@
   functions = "netlify/functions"
 
 [build.environment]
-  NODE_VERSION = "24.18.0"
-  PNPM_VERSION = "11.5.0"
+  NODE_VERSION = "26.14.0"
+  PNPM_VERSION = "12.6.0"
   # No es opcional: sin ella el plugin de Next puede intentar montar funciones
   # para SSR y convertir en hibrido lo que queremos estatico.
   NETLIFY_NEXT_PLUGIN_SKIP = "true"

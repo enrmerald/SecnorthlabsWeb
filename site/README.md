@@ -29,8 +29,8 @@ codigo aqui:
 
 | Elemento | Version | Donde se fija |
 |---|---|---|
-| Node.js | 24.18.0 | `.nvmrc`, `engines.node`, `NODE_VERSION` de Netlify |
-| pnpm | 11.5.0 | `packageManager`, `engines.pnpm` |
+| Node.js | 26.14.0 | `.nvmrc`, `engines.node`, `NODE_VERSION` de Netlify |
+| pnpm | 12.6.0 | `packageManager`, `engines.pnpm` |
 | Next.js | 16.2.12 | `package.json`, sin rango |
 
 Las versiones se fijan **exactas, sin `^` ni `~`**. Un plan que no fija versiones
@@ -38,7 +38,7 @@ deja de ser reproducible en tres meses.
 
 ```bash
 corepack enable
-corepack prepare pnpm@11.5.0 --activate
+corepack prepare pnpm@12.6.0 --activate
 pnpm install --frozen-lockfile
 ```
 

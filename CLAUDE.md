@@ -89,7 +89,7 @@ esta en `site/content/blog/README.md`.
 
 ## Comandos
 
-Todo se instala y compila desde `site/` con **pnpm 11.5.0** (Node 24.18.0, ambos
+Todo se instala y compila desde `site/` con **pnpm 12.6.0** (Node 26.14.0, ambos
 fijados en `packageManager`/`engines`). El CI esta en `.github/workflows/`: `verificar.yml`
 (lint, tipos, pruebas, `check:age`, auditoria de produccion, build, presupuesto de JS y e2e),
 `codeql.yml` y `revision-dependencias.yml`. Ver «Seguridad y cadena de suministro».
