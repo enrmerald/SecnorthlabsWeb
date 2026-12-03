@@ -603,7 +603,7 @@
           },
           {
             "label": "Destinatarios",
-            "value": "Nuestro CRM propio, alojado en la Unión Europea. No se ceden datos a terceros salvo obligación legal."
+            "value": "El envío del formulario se gestiona a través de Netlify (alojamiento de la web), con sede en EE. UU. y adherida al Marco de Privacidad de Datos UE-EE. UU., y Microsoft Ireland Operations Limited (envío del correo mediante Microsoft 365), con sede en la Unión Europea, que actúan como encargados del tratamiento. No se ceden datos a otros terceros salvo obligación legal."
           },
           {
             "label": "Conservación",
@@ -2239,11 +2239,11 @@
               },
               {
                 "term": "Categorías de destinatarios",
-                "text": "Proveedores de servicios de alojamiento, mantenimiento y gestión de la información, con acuerdo de encargo de tratamiento suscrito, y las demás categorías indicadas en los apartados anteriores cuando resulte aplicable."
+                "text": "Proveedores de servicios de alojamiento, mantenimiento y gestión de la información, con acuerdo de encargo de tratamiento suscrito. En particular, el envío del formulario de contacto se gestiona a través de Netlify, Inc., para el alojamiento de la web y el procesamiento del formulario, con sede en Estados Unidos y adherida al Marco de Privacidad de Datos UE-EE. UU., y de Microsoft Ireland Operations Limited (Microsoft 365), con sede en la Unión Europea, para el envío del correo electrónico, que actúan como encargados del tratamiento. Cuando resulte aplicable, también podrán recibir los datos las demás categorías de destinatarios indicadas en los apartados anteriores."
               },
               {
                 "term": "Transferencias internacionales",
-                "text": "No están previstas con carácter general. En caso de que resulten necesarias, se aplicarán las garantías indicadas en el apartado 12."
+                "text": "El envío del formulario de contacto implica una transferencia a Netlify, Inc., con sede en Estados Unidos, amparada en el Marco de Privacidad de Datos UE-EE. UU., según se detalla en el apartado 12."
               },
               {
                 "term": "Plazos de conservación",
@@ -2275,7 +2275,14 @@
         "blocks": [
           {
             "kind": "p",
-            "text": "Con carácter general, Innovation and Security North Labs no realiza transferencias internacionales de datos personales."
+            "text": "Con carácter general, Innovation and Security North Labs no realiza transferencias internacionales de datos personales. Las únicas previstas son las siguientes:"
+          },
+          {
+            "kind": "ul",
+            "items": [
+              "Netlify, Inc., para el alojamiento del Sitio Web y el procesamiento del formulario de contacto, con sede en Estados Unidos y adherida al Marco de Privacidad de Datos UE-EE. UU., declarado adecuado mediante la Decisión de Ejecución (UE) 2023/1795 de la Comisión, de 10 de julio de 2023. Su acuerdo de encargo de tratamiento incorpora, además, Cláusulas Contractuales Tipo como garantía complementaria. El envío del correo electrónico del formulario lo realiza Microsoft Ireland Operations Limited (Microsoft 365), con sede en la Unión Europea, con acuerdo de encargo de tratamiento suscrito.",
+              "Analítica web, únicamente si el Usuario ha consentido las cookies de análisis: el proveedor es Google Ireland Limited, con sede en la Unión Europea. Los datos pueden ser tratados por Google LLC en Estados Unidos, entidad adherida al Marco de Privacidad de Datos UE-EE. UU., con Cláusulas Contractuales Tipo como garantía complementaria (véase la Política de Cookies)."
+            ]
           },
           {
             "kind": "p",
