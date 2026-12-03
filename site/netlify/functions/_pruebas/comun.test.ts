@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { puedeEnviarCorreo } from '../_comun.ts'
+import { buzonContacto, buzonIngestion, puedeEnviarCorreo } from '../_comun.ts'
 
 /**
  * Pruebas de `puedeEnviarCorreo`.
@@ -61,7 +61,7 @@ describe('puedeEnviarCorreo', () => {
   it.each([
     ['MS_TENANT_ID', 'no-es-un-guid'],
     ['MS_TENANT_ID', '../common'],
-    ['MS_TENANT_ID', ' 11111111-2222-3333-4444-555555555555'],
+    ['MS_TENANT_ID', '11111111-2222-3333-4444-5555 55555555'],
     ['MS_CLIENT_ID', '1234'],
     ['MS_CLIENT_SECRET', ''],
     ['MS_SENDER', 'sin-arroba'],
@@ -76,4 +76,41 @@ describe('puedeEnviarCorreo', () => {
     expect(puedeEnviarCorreo(BUZON)).toBe(false)
   })
 
+  it('los espacios y saltos de línea al pegar las variables no la dejan en modo prueba', () => {
+    definirMicrosoft()
+    process.env.MS_TENANT_ID = ` ${process.env.MS_TENANT_ID}\n`
+    process.env.MS_CLIENT_ID = `${process.env.MS_CLIENT_ID} `
+    process.env.MS_CLIENT_SECRET = ` ${process.env.MS_CLIENT_SECRET}\r\n`
+    process.env.MS_SENDER = ` ${process.env.MS_SENDER}`
+    expect(puedeEnviarCorreo(BUZON)).toBe(true)
+  })
+
+  it('un secreto que solo son espacios no cuenta', () => {
+    definirMicrosoft()
+    process.env.MS_CLIENT_SECRET = '   '
+    expect(puedeEnviarCorreo(BUZON)).toBe(false)
+  })
+
+  it.each([
+    'operaciones@secnorthlabs.eu, info@secnorthlabs.eu',
+    'operaciones@secnorthlabs.eu;info@secnorthlabs.eu',
+    'Operaciones <operaciones@secnorthlabs.eu>',
+    'operaciones@secnorthlabs',
+    'sin-arroba',
+  ])('un destino que no es un único correo (%j) deja el modo prueba a la vista', (destino) => {
+    definirMicrosoft()
+    expect(puedeEnviarCorreo(destino)).toBe(false)
+  })
+
+  it('buzonContacto y buzonIngestion quitan los espacios del valor', () => {
+    process.env.CONTACT_MAILBOX_TO = '  operaciones@secnorthlabs.eu\n'
+    process.env.LEAD_MAILBOX_TO = ' leads-ingest@secnorthlabs.eu '
+    try {
+      expect(buzonContacto()).toBe('operaciones@secnorthlabs.eu')
+      expect(buzonIngestion()).toBe('leads-ingest@secnorthlabs.eu')
+    } finally {
+      delete process.env.CONTACT_MAILBOX_TO
+      delete process.env.LEAD_MAILBOX_TO
+    }
+  })
 })

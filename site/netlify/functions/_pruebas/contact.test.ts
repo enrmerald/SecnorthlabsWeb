@@ -205,8 +205,58 @@ describe('contact', () => {
     expect(respuesta.status).toBe(503)
     expect(datos.ok).toBe(false)
     expect(datos.error).toBe('unavailable')
-    // Un 5xx puede ser transitorio: se reintenta una vez, y solo una.
+    // Un 500 sin más NO se reintenta: el mensaje pudo encolarse antes del error y
+    // repetirlo mandaría el aviso dos veces.
+    expect(aGraph(llamada)).toHaveLength(1)
+  })
+
+  it('un 503 con Retry-After corto se reintenta una vez y el visitante ve el éxito', async () => {
+    let envios = 0
+    const llamada = vi.fn(async (url: string) => {
+      if (url === URL_TOKEN) return tokenOk()
+      envios += 1
+      return envios === 1
+        ? new Response('', { status: 503, headers: { 'Retry-After': '1' } })
+        : new Response(null, { status: 202 })
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const respuesta = await handler(peticion(cuerpoValido()))
+
+    expect(respuesta.status).toBe(200)
     expect(aGraph(llamada)).toHaveLength(2)
+  })
+
+  it('un fallo de Graph con código se registra con ese código y sin el cuerpo', async () => {
+    const llamada = servidor(
+      new Response(
+        JSON.stringify({ error: { code: 'ErrorAccessDenied', message: 'sin acceso a web@secnorthlabs.eu' } }),
+        { status: 403 },
+      ),
+    )
+    vi.stubGlobal('fetch', llamada)
+
+    await handler(peticion(cuerpoValido()))
+
+    expect(traza).toHaveLength(1)
+    expect(traza[0]).toContain('fallo_correo_403_ErrorAccessDenied')
+    expect(traza[0]).not.toContain('sin acceso')
+  })
+
+  it('con el secreto caducado registra el código AADSTS, que no es el secreto', async () => {
+    const llamada = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error_codes: [7000222], error_description: 'AADSTS7000222: secreto-de-prueba-no-real' }),
+          { status: 401 },
+        ),
+    )
+    vi.stubGlobal('fetch', llamada)
+
+    await handler(peticion(cuerpoValido()))
+
+    expect(traza[0]).toContain('fallo_correo_401_AADSTS7000222')
+    expect(traza[0]).not.toContain('secreto-de-prueba-no-real')
   })
 
   it('responde 503 si Entra rechaza el secreto, con traza fallo_correo_401 sin el cuerpo', async () => {

@@ -266,8 +266,10 @@ describe('enviarCorreo · errores del envío', () => {
     expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(1)
   })
 
-  it('503 y luego 202: reintenta una vez y llega a enviar', async () => {
-    const llamada = simular({ envio: [new Response('', { status: 503 }), aceptado()] })
+  it('503 con Retry-After corto y luego 202: reintenta una vez y llega a enviar', async () => {
+    const llamada = simular({
+      envio: [new Response('', { status: 503, headers: { 'Retry-After': '1' } }), aceptado()],
+    })
     vi.stubGlobal('fetch', llamada)
 
     const resultado = await enviarCorreo(correo())
@@ -276,13 +278,51 @@ describe('enviarCorreo · errores del envío', () => {
     expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(2)
   })
 
-  it('503 siempre: dos intentos y no más', async () => {
-    const llamada = simular({ envio: [new Response('', { status: 503 })] })
+  it('503 con Retry-After siempre: dos intentos y no más', async () => {
+    const llamada = simular({
+      envio: [new Response('', { status: 503, headers: { 'Retry-After': '0' } })],
+    })
     vi.stubGlobal('fetch', llamada)
 
     const resultado = await enviarCorreo(correo())
 
     expect(resultado).toEqual({ ok: false, codigo: 503 })
+    expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(2)
+  })
+
+  it.each([500, 502, 503, 504])(
+    '%i sin Retry-After NO se reintenta: el mensaje pudo encolarse y duplicarse',
+    async (estado) => {
+      const llamada = simular({ envio: [new Response('', { status: estado }), aceptado()] })
+      vi.stubGlobal('fetch', llamada)
+
+      const resultado = await enviarCorreo(correo())
+
+      expect(resultado).toEqual({ ok: false, codigo: estado })
+      expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(1)
+    },
+  )
+
+  it('503 con Retry-After largo: no reintenta, no cabe en el presupuesto', async () => {
+    const llamada = simular({
+      envio: [new Response('', { status: 503, headers: { 'Retry-After': '30' } }), aceptado()],
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    await enviarCorreo(correo())
+
+    expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(1)
+  })
+
+  it('429 con Retry-After de un segundo: reintenta, cabe', async () => {
+    const llamada = simular({
+      envio: [new Response('', { status: 429, headers: { 'Retry-After': '1' } }), aceptado()],
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado.ok).toBe(true)
     expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(2)
   })
 
@@ -327,20 +367,28 @@ describe('enviarCorreo · errores del envío', () => {
     expect(resultado).toEqual({ ok: false, codigo: 200 })
   })
 
-  it('un 401 en el envío descarta el token para el siguiente', async () => {
+  it('un 401 en el envío pide otro token y reintenta una vez: no procesó nada', async () => {
     const llamada = simular({
       envio: [new Response('', { status: 401 }), aceptado()],
     })
     vi.stubGlobal('fetch', llamada)
 
-    const primero = await enviarCorreo(correo())
-    const segundo = await enviarCorreo(correo())
+    const resultado = await enviarCorreo(correo())
 
-    expect(primero).toEqual({ ok: false, codigo: 401 })
-    // En el primero no se reintenta (no cabe otro token en el presupuesto) y el
-    // segundo envío, con token nuevo, sí sale.
-    expect(segundo.ok).toBe(true)
+    expect(resultado.ok).toBe(true)
     expect(llamadasA(llamada, URL_TOKEN)).toHaveLength(2)
+    expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(2)
+  })
+
+  it('un segundo 401 no se reintenta: las credenciales no valen', async () => {
+    const llamada = simular({ envio: [new Response('', { status: 401 })] })
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado).toEqual({ ok: false, codigo: 401 })
+    expect(llamadasA(llamada, URL_TOKEN)).toHaveLength(2)
+    expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(2)
   })
 
   it('un 401 tardío no descarta un token más nuevo que ya está en caché', async () => {
@@ -366,11 +414,139 @@ describe('enviarCorreo · errores del envío', () => {
     // `expires_in: 0` deja el token viejo caducado al instante: este envío pide otro.
     expect((await enviarCorreo(correo())).ok).toBe(true)
 
+    // El 401 tardío reintenta, pero con el token nuevo que ya estaba en caché, no
+    // con uno pedido a Entra: la caché no se vacía ni se paga otra petición.
     rechazarViejo(new Response('', { status: 401 }))
-    expect(await enVuelo).toEqual({ ok: false, codigo: 401 })
+    expect((await enVuelo).ok).toBe(true)
 
     expect((await enviarCorreo(correo())).ok).toBe(true)
     expect(llamadasA(llamada, URL_TOKEN)).toHaveLength(2)
+  })
+})
+
+describe('enviarCorreo · tiempos y plazo', () => {
+  it('pide 2 s al token y 5 s al envío: Exchange tarda más de 2,5 s', async () => {
+    const tiempos = vi.spyOn(AbortSignal, 'timeout')
+    vi.stubGlobal('fetch', simular({}))
+
+    await enviarCorreo(correo())
+
+    expect(tiempos.mock.calls.map((c) => c[0])).toEqual([2000, 5000])
+  })
+
+  it('no empieza un segundo intento si el primero ya gastó el plazo', async () => {
+    let ahora = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => ahora)
+    const llamada = vi.fn(async (url: string) => {
+      if (url === URL_TOKEN) return tokenOk()
+      // El primer envío tarda 7 s en responder 429: quedan 1 s, y un segundo
+      // intento no puede terminar a tiempo.
+      ahora += 7000
+      return new Response('', { status: 429 })
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado).toEqual({ ok: false, codigo: 429 })
+    expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(1)
+  })
+
+  it('recorta el tiempo del envío a lo que queda del plazo', async () => {
+    let ahora = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => ahora)
+    const tiempos = vi.spyOn(AbortSignal, 'timeout')
+    const llamada = vi.fn(async (url: string) => {
+      if (url === URL_TOKEN) {
+        ahora += 4000 // un Entra lento
+        return tokenOk()
+      }
+      return aceptado()
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    await enviarCorreo(correo())
+
+    // Quedan 8000 - 4000 = 4000 ms, menos que los 5000 del envío.
+    expect(tiempos.mock.calls.map((c) => c[0])).toEqual([2000, 4000])
+  })
+})
+
+describe('enviarCorreo · diagnóstico sin fugas', () => {
+  it('token 401: devuelve el código AADSTS, no el cuerpo', async () => {
+    const llamada = simular({
+      token: [
+        new Response(
+          JSON.stringify({
+            error: 'invalid_client',
+            error_codes: [7000222],
+            error_description: `AADSTS7000222: ${SECRETO}`,
+          }),
+          { status: 401 },
+        ),
+      ],
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado).toEqual({ ok: false, codigo: 401, detalle: 'AADSTS7000222' })
+    expect(JSON.stringify(resultado)).not.toContain(SECRETO)
+  })
+
+  it('ignora un error_codes que no es un número entero positivo', async () => {
+    const llamada = simular({
+      token: [new Response(JSON.stringify({ error_codes: ['<script>', -1] }), { status: 400 })],
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    expect(await enviarCorreo(correo())).toEqual({ ok: false, codigo: 400 })
+  })
+
+  it('403 de Graph: devuelve el error.code, no el mensaje con el buzón', async () => {
+    const llamada = simular({
+      envio: [
+        new Response(
+          JSON.stringify({ error: { code: 'ErrorAccessDenied', message: `sin acceso a ${REMITENTE}` } }),
+          { status: 403 },
+        ),
+      ],
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado).toEqual({ ok: false, codigo: 403, detalle: 'ErrorAccessDenied' })
+    expect(JSON.stringify(resultado)).not.toContain(REMITENTE)
+  })
+
+  it('descarta un error.code que no es una palabra corta', async () => {
+    const llamada = simular({
+      envio: [new Response(JSON.stringify({ error: { code: `a b ${REMITENTE}` } }), { status: 403 })],
+    })
+    vi.stubGlobal('fetch', llamada)
+
+    expect(await enviarCorreo(correo())).toEqual({ ok: false, codigo: 403 })
+  })
+})
+
+describe('enviarCorreo · variables con espacios', () => {
+  it('quita los espacios y saltos de línea que se cuelan al pegar las variables', async () => {
+    process.env.MS_TENANT_ID = `  ${TENANT}\n`
+    process.env.MS_CLIENT_ID = `${CLIENTE} `
+    process.env.MS_CLIENT_SECRET = ` ${SECRETO}\r\n`
+    process.env.MS_SENDER = ` ${REMITENTE} `
+    const llamada = simular({})
+    vi.stubGlobal('fetch', llamada)
+
+    const resultado = await enviarCorreo(correo())
+
+    expect(resultado.ok).toBe(true)
+    expect(llamadasA(llamada, URL_TOKEN)).toHaveLength(1)
+    expect(llamadasA(llamada, URL_ENVIO)).toHaveLength(1)
+    const peticionToken = (llamada.mock.calls[0] as unknown[])[1] as { body: URLSearchParams }
+    expect(peticionToken.body.get('client_secret')).toBe(SECRETO)
+    expect(peticionToken.body.get('client_id')).toBe(CLIENTE)
   })
 })
 

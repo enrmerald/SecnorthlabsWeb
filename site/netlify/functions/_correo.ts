@@ -39,27 +39,39 @@
 const unaLinea = (valor: string) => valor.replace(/[\p{Cc}]+/gu, ' ').trim()
 
 /**
- * Corta cada llamada antes de que Netlify corte la función entera.
+ * Tiempos de cada llamada y plazo global de la función.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * Una Netlify Function síncrona tiene **10 s**, y aquí hay dos llamadas
  * encadenadas -el token y el envío- más, como mucho, un segundo intento del
- * envío. La cuenta, en el peor caso:
+ * envío. En lugar de sumar tiempos por llamada y confiar en que nadie los
+ * toque, `enviarCorreo` abre un **plazo global de 8 s** y recorta el tiempo de
+ * cada llamada a lo que quede de él:
  *
- *     2000 (token) + 2 × 2500 (envío) + 400 (espera) = 7400 ms
+ *     token 2000 ms + envío 5000 ms = 7000 ms sin reintento
  *
- * Quedan ~2,6 s para validar, componer la plantilla y responder. Con más tiempo
- * por llamada, la plataforma mataría la función antes del segundo intento y
- * quien envía el formulario recibiría un 502 de Netlify en lugar del 503 que
- * `contact.ts` se toma el trabajo de devolver: el caso que el código maneja con
- * más cuidado -«el correo no ha salido, dilo»- no llegaría a ocurrir.
+ * Quedan 2 s para validar, componer la plantilla y responder. Un segundo intento
+ * solo empieza si tras la espera quedan al menos 1,5 s de plazo; si no, devolver
+ * 503 enseguida es más honesto que arrancar una llamada que no puede terminar a
+ * tiempo (y que haría que la plataforma devolviera un 502 en lugar del 503 que
+ * `contact.ts` se toma el trabajo de dar).
+ *
+ * **El envío tiene 5 s y no 2,5 s por una razón medida, no por costumbre.**
+ * `sendMail` pasa por Exchange Online y puede tardar varios segundos: ewala.es
+ * lo comprobó en producción -2,8 s hacía fallar envíos normales-. Y un timeout
+ * del envío no se reintenta (Graph no tiene idempotencia), así que quedarse corto
+ * no solo da un 503 falso: el aviso puede haber salido y el visitante, al
+ * reintentarlo, lo duplica.
  *
  * El token no se reintenta: si Entra no contesta en 2 s, un segundo intento no
- * cabe en el presupuesto y devolver 503 enseguida es más honesto.
+ * cabe en el presupuesto.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 const TOKEN_MS = 2000
-const ENVIO_MS = 2500
+const ENVIO_MS = 5000
+
+/** Plazo global de `enviarCorreo`: token, envíos y esperas incluidos. */
+const PLAZO_MS = 8000
 
 /**
  * Presupuesto total de la función, para que la cuenta de arriba no se rompa en
@@ -73,14 +85,18 @@ const INTENTOS = 2
 /** Espera entre el primer intento y el segundo. */
 const ESPERA_MS = 400
 
+/** Un segundo intento no empieza si quedan menos de 1,5 s de plazo. */
+const INTENTO_MIN_MS = 1500
+
+/** Con un `Retry-After` mayor que esto no se espera: no cabe en el presupuesto. */
+const MAX_RETRY_AFTER_S = 1
+
 /**
- * Peor caso de tiempo de esta función.
- *
- * Se calcula en lugar de escribirse para que subir un tiempo o añadir un
- * intento no pueda desbordar el presupuesto sin que nadie lo note: lo comprueba
- * `contact.test.ts`.
+ * Peor caso de tiempo de esta función: el plazo global, porque cada llamada se
+ * recorta a lo que queda de él. Lo comprueba `contact.test.ts` contra
+ * `PRESUPUESTO_MS`.
  */
-export const PEOR_CASO_MS = TOKEN_MS + INTENTOS * ENVIO_MS + (INTENTOS - 1) * ESPERA_MS
+export const PEOR_CASO_MS = PLAZO_MS
 
 /**
  * Margen que se pide al token antes de que caduque, para no usar uno que
@@ -115,13 +131,23 @@ export interface CorreoSaliente {
   cabeceras?: Record<string, string>
 }
 
+/**
+ * `codigo` es el estado HTTP de Microsoft, o 0 si no se llegó a hablar con ella.
+ *
+ * `detalle` es, si lo hay, el código corto con que Microsoft explica el fallo:
+ * `AADSTSnnnnnnn` en Entra (7000215 secreto incorrecto, 7000222 secreto caducado)
+ * o el `error.code` de Graph (`ErrorAccessDenied`...). Distingue «el secreto
+ * caducó» de «el tenant está mal» con un 401 y un 400 iguales por fuera. Solo se
+ * admiten esas dos formas, de modo que nunca es texto libre del cuerpo.
+ */
 export type ResultadoEnvio =
   | { ok: true; id: string }
-  /** `codigo` es el estado HTTP de Microsoft, o 0 si no se llegó a hablar con ella. */
-  | { ok: false; codigo: number }
+  | { ok: false; codigo: number; detalle?: string }
 
 /** Interno: `caducaEn` es el instante (ms) a partir del cual no hay que usarlo. */
-type ResultadoToken = { ok: true; valor: string; caducaEn: number } | { ok: false; codigo: number }
+type ResultadoToken =
+  | { ok: true; valor: string; caducaEn: number }
+  | { ok: false; codigo: number; detalle?: string }
 
 /**
  * Token en caché, o la promesa de uno que está pidiéndose.
@@ -137,11 +163,16 @@ export function reiniciarCacheToken(): void {
   cacheToken = null
 }
 
-function obtenerToken(tenant: string, cliente: string, secreto: string): Promise<ResultadoToken> {
+function obtenerToken(
+  tenant: string,
+  cliente: string,
+  secreto: string,
+  tiempoMs: number,
+): Promise<ResultadoToken> {
   if (cacheToken && Date.now() < cacheToken.caducaEn) return cacheToken.promesa
 
   const entrada = {
-    promesa: pedirToken(tenant, cliente, secreto),
+    promesa: pedirToken(tenant, cliente, secreto, tiempoMs),
     caducaEn: Number.POSITIVE_INFINITY,
   }
   cacheToken = entrada
@@ -158,7 +189,12 @@ function obtenerToken(tenant: string, cliente: string, secreto: string): Promise
   return entrada.promesa
 }
 
-async function pedirToken(tenant: string, cliente: string, secreto: string): Promise<ResultadoToken> {
+async function pedirToken(
+  tenant: string,
+  cliente: string,
+  secreto: string,
+  tiempoMs: number,
+): Promise<ResultadoToken> {
   let respuesta: Response
   try {
     respuesta = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
@@ -170,7 +206,7 @@ async function pedirToken(tenant: string, cliente: string, secreto: string): Pro
         client_secret: secreto,
         scope: 'https://graph.microsoft.com/.default',
       }),
-      signal: AbortSignal.timeout(TOKEN_MS),
+      signal: AbortSignal.timeout(tiempoMs),
     })
   } catch {
     // Red, DNS o timeout. No se registra el error: puede llevar la URL o el
@@ -178,10 +214,23 @@ async function pedirToken(tenant: string, cliente: string, secreto: string): Pro
     return { ok: false, codigo: 0 }
   }
 
-  // Del cuerpo de un error de Entra no se lee nada: describe el fallo con
-  // identificadores del tenant y no hace falta para decidir. El estado basta
-  // (401 = secreto o aplicación mal, 400 = tenant mal).
-  if (!respuesta.ok) return { ok: false, codigo: respuesta.status }
+  // Del cuerpo de un error de Entra solo se saca el número de `error_codes`: el
+  // resto describe el fallo con identificadores del tenant y ni hace falta ni se
+  // debe registrar. El número sí, porque con el estado solo no se distingue un
+  // secreto caducado de uno incorrecto.
+  if (!respuesta.ok) {
+    let detalle: string | undefined
+    try {
+      const fallo = (await respuesta.json()) as { error_codes?: unknown }
+      const primero = Array.isArray(fallo.error_codes) ? fallo.error_codes[0] : undefined
+      if (typeof primero === 'number' && Number.isInteger(primero) && primero > 0) {
+        detalle = `AADSTS${primero}`
+      }
+    } catch {
+      // Cuerpo que no es JSON: se queda solo con el estado.
+    }
+    return { ok: false, codigo: respuesta.status, ...(detalle ? { detalle } : {}) }
+  }
 
   try {
     const datos = (await respuesta.json()) as { access_token?: unknown; expires_in?: unknown }
@@ -203,20 +252,50 @@ async function pedirToken(tenant: string, cliente: string, secreto: string): Pro
 }
 
 /**
+ * ¿Se puede repetir el `POST` sin riesgo de duplicar el correo?
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Graph no tiene clave de idempotencia, así que solo se repite cuando todo
+ * indica que **no** procesó el mensaje: un 429 (el límite se aplica antes de
+ * procesar) o un 503 con `Retry-After` explícito. Con un `Retry-After` mayor de
+ * un segundo no se espera, porque no cabe en el presupuesto.
+ *
+ * No se repite tras un 500, 502 o 504 sin más: un intermediario de Microsoft
+ * puede haber respondido con error **después** de encolar el mensaje, y repetir
+ * mandaría el aviso dos veces. Tampoco tras un timeout o un error de red (estado
+ * 0), por lo mismo. Es preferible un 503 que alguien reintenta a mano que un
+ * duplicado que nadie ve.
+ *
+ * `retryAfter` es `null` si la cabecera falta o no es un número de segundos.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+export function esSeguroReintentar(estado: number, retryAfter: number | null): boolean {
+  if (retryAfter !== null && retryAfter > MAX_RETRY_AFTER_S) return false
+  if (estado === 429) return true
+  return estado === 503 && retryAfter !== null
+}
+
+/**
  * Manda un correo. Devuelve el resultado en lugar de lanzar: quien llama tiene
  * que poder distinguir «no se ha registrado» de «no se ha podido avisar», y esa
  * decisión no es de esta capa.
  */
 export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnvio> {
-  const tenant = process.env.MS_TENANT_ID
-  const cliente = process.env.MS_CLIENT_ID
-  const secreto = process.env.MS_CLIENT_SECRET
-  const remitente = process.env.MS_SENDER
+  // `trim` porque un espacio o un salto de línea pegado con el valor en el panel
+  // de Netlify es el error más corriente, y no se ve: con un GUID mal pegado todo
+  // «funciona» salvo que el envío no sale.
+  const tenant = process.env.MS_TENANT_ID?.trim()
+  const cliente = process.env.MS_CLIENT_ID?.trim()
+  const secreto = process.env.MS_CLIENT_SECRET?.trim()
+  const remitente = process.env.MS_SENDER?.trim()
   if (!tenant || !cliente || !secreto || !remitente) return { ok: false, codigo: 0 }
 
-  const promesaToken = obtenerToken(tenant, cliente, secreto)
-  const token = await promesaToken
-  if (!token.ok) return { ok: false, codigo: token.codigo }
+  const plazo = Date.now() + PLAZO_MS
+  const restante = () => plazo - Date.now()
+
+  let promesaToken = obtenerToken(tenant, cliente, secreto, Math.min(TOKEN_MS, restante()))
+  let token = await promesaToken
+  if (!token.ok) return fallo(token)
 
   const cabeceras = Object.entries(correo.cabeceras ?? {})
     .filter(([nombre]) => CABECERAS_PERMITIDAS.has(nombre))
@@ -226,7 +305,7 @@ export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnv
     message: {
       subject: unaLinea(correo.asunto),
       body: { contentType: 'HTML', content: correo.html },
-      toRecipients: [{ emailAddress: { address: correo.para } }],
+      toRecipients: [{ emailAddress: { address: unaLinea(correo.para) } }],
       ...(correo.responderA
         ? { replyTo: [{ emailAddress: { address: unaLinea(correo.responderA) } }] }
         : {}),
@@ -242,34 +321,56 @@ export async function enviarCorreo(correo: CorreoSaliente): Promise<ResultadoEnv
   // Dos intentos y no más. Una Netlify Function no es un worker: si Microsoft
   // está caída, se responde 503 y quien envía el formulario lo reintenta viendo
   // el error, que es más honesto que dejarle esperando (MIG-02 §21.1).
-  let ultimo: IntentoFallido = { ok: false, codigo: 0, reintentable: false }
+  let ultimo: IntentoFallido = { ok: false, codigo: 0, retryAfter: null }
 
   for (let intento = 0; intento < INTENTOS; intento++) {
-    const resultado = await intentar(url, cuerpo, token.valor)
+    const resultado = await intentar(url, cuerpo, token.valor, Math.min(ENVIO_MS, restante()))
     if (resultado.ok) return resultado
     ultimo = resultado
 
-    // El token no valía: se descarta para que el siguiente envío pida otro, pero
-    // no se reintenta aquí, porque otro token más otro envío no caben en 10 s.
+    // Un 401 en el envío significa «no autenticado»: Graph no procesó nada, así
+    // que repetir con otro token no puede duplicar el aviso. Es el caso de un
+    // secreto rotado o un token revocado con otro aún en caché.
     //
-    // Solo si en la caché sigue siendo ESTE token. Con envíos simultáneos, otro
-    // pudo renovarlo mientras este seguía en vuelo, y el 401 tardío tiraría un
-    // token bueno y costaría una petición a Entra que no hacía falta.
-    if (resultado.codigo === 401 && cacheToken?.promesa === promesaToken) cacheToken = null
+    // La caché solo se vacía si sigue siendo ESTE token. Con envíos simultáneos,
+    // otro pudo renovarlo mientras este seguía en vuelo, y el 401 tardío tiraría
+    // un token bueno y costaría una petición a Entra que no hacía falta.
+    const sinAutenticar = resultado.codigo === 401
+    if (sinAutenticar && cacheToken?.promesa === promesaToken) cacheToken = null
 
-    if (!resultado.reintentable) break
-    if (intento === 0) await new Promise((listo) => setTimeout(listo, ESPERA_MS))
+    const repetible = sinAutenticar || esSeguroReintentar(resultado.codigo, resultado.retryAfter)
+    if (!repetible || intento === INTENTOS - 1) break
+
+    await new Promise((listo) => setTimeout(listo, ESPERA_MS))
+    if (restante() < INTENTO_MIN_MS) break
+
+    if (sinAutenticar) {
+      promesaToken = obtenerToken(tenant, cliente, secreto, Math.min(TOKEN_MS, restante()))
+      token = await promesaToken
+      if (!token.ok) return fallo(token)
+      if (restante() < INTENTO_MIN_MS) break
+    }
   }
 
-  return { ok: false, codigo: ultimo.codigo }
+  return fallo(ultimo)
 }
 
-type IntentoFallido = { ok: false; codigo: number; reintentable: boolean }
+/** Resultado de fallo sin los campos internos, y sin `detalle` si no lo hay. */
+function fallo(origen: { codigo: number; detalle?: string }): ResultadoEnvio {
+  return {
+    ok: false,
+    codigo: origen.codigo,
+    ...(origen.detalle ? { detalle: origen.detalle } : {}),
+  }
+}
+
+type IntentoFallido = { ok: false; codigo: number; detalle?: string; retryAfter: number | null }
 
 async function intentar(
   url: string,
   cuerpo: string,
   token: string,
+  tiempoMs: number,
 ): Promise<{ ok: true; id: string } | IntentoFallido> {
   let respuesta: Response
   try {
@@ -277,15 +378,14 @@ async function intentar(
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: cuerpo,
-      signal: AbortSignal.timeout(ENVIO_MS),
+      signal: AbortSignal.timeout(tiempoMs),
     })
   } catch {
-    // Red, DNS o timeout: **no reintentable**. Graph no tiene clave de
+    // Red, DNS o timeout: **no repetible**. Graph no tiene clave de
     // idempotencia, y un timeout no dice si el correo llegó a aceptarse; repetir
-    // podría mandar el aviso dos veces. Es preferible un 503 que se pueda
-    // reintentar a mano que un duplicado que nadie ve.
+    // podría mandar el aviso dos veces.
     // Tampoco se registra el error: puede llevar la URL con el buzón.
-    return { ok: false, codigo: 0, reintentable: false }
+    return { ok: false, codigo: 0, retryAfter: null }
   }
 
   // Éxito es 202 y solo 202: Graph acepta el mensaje y lo entrega después, y no
@@ -294,10 +394,22 @@ async function intentar(
     return { ok: true, id: respuesta.headers.get('request-id') ?? 'graph' }
   }
 
-  // 5xx y 429 pueden ser transitorios; el resto (400, 401, 403, 404...) no mejora
-  // repitiéndolo. Con `Retry-After` se respeta que no hay que reintentar: esperar
-  // lo que pide Microsoft, mínimo un segundo, rompería el presupuesto.
-  const reintentable =
-    respuesta.status >= 500 || (respuesta.status === 429 && !respuesta.headers.has('retry-after'))
-  return { ok: false, codigo: respuesta.status, reintentable }
+  // `null` si falta o no es un número de segundos (puede ser una fecha HTTP).
+  const cabecera = respuesta.headers.get('Retry-After')
+  const segundos = cabecera === null || cabecera.trim() === '' ? Number.NaN : Number(cabecera)
+  const retryAfter = Number.isFinite(segundos) && segundos >= 0 ? segundos : null
+
+  // Del cuerpo solo se admite `error.code`, y solo si es una palabra corta: es un
+  // identificador de Graph (`ErrorAccessDenied`), no el mensaje, que puede llevar
+  // el buzón o el tenant.
+  let detalle: string | undefined
+  try {
+    const fallo = (await respuesta.json()) as { error?: { code?: unknown } }
+    const codigo = fallo.error?.code
+    if (typeof codigo === 'string' && /^[A-Za-z]{1,64}$/.test(codigo)) detalle = codigo
+  } catch {
+    // Cuerpo que no es JSON: se queda solo con el estado.
+  }
+
+  return { ok: false, codigo: respuesta.status, retryAfter, ...(detalle ? { detalle } : {}) }
 }

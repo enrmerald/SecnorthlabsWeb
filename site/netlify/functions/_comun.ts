@@ -209,16 +209,28 @@ export function referenciaCorta(submissionId: string): string {
  * Mezclarlos obligaría a elegir entre un buzón humano lleno de adjuntos JWE o un
  * importador tropezando con mensajes que no sabe leer.
  */
-export const buzonContacto = () => process.env.CONTACT_MAILBOX_TO
+export const buzonContacto = () => process.env.CONTACT_MAILBOX_TO?.trim()
 
 /** Buzón de ingestión de la calculadora, que lee el importador local. */
-export const buzonIngestion = () => process.env.LEAD_MAILBOX_TO
+export const buzonIngestion = () => process.env.LEAD_MAILBOX_TO?.trim()
 
 /** Etiqueta de entorno para asunto, cabeceras y trazas. Nunca lleva datos. */
 export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CORREO = /^[^\s@/\\?#%]+@[^\s@/\\?#%]+\.[^\s@/\\?#%]+$/
+
+/**
+ * Un **único** correo de destino: sin `,` ni `;` (listas) ni `<` `>` («Nombre
+ * <a@b.es>»). Graph recibe la dirección tal cual y, con cualquiera de esas
+ * formas, responde 400 a todos los envíos: sin esta comprobación, una coma de más
+ * en `CONTACT_MAILBOX_TO` daría un 503 al visitante en cada consulta en lugar de
+ * un modo prueba que se ve el primer día.
+ */
+const DESTINO = /^[^\s@,;<>/\\?#%]+@[^\s@,;<>/\\?#%]+\.[^\s@,;<>/\\?#%]+$/
+
+/** Lee una variable de Microsoft sin los espacios que se cuelan al pegarla. */
+const variable = (nombre: string) => (process.env[nombre] ?? '').trim()
 
 /**
  * `true` si están las claves necesarias para enviar al buzón indicado.
@@ -241,11 +253,11 @@ const CORREO = /^[^\s@/\\?#%]+@[^\s@/\\?#%]+\.[^\s@/\\?#%]+$/
  */
 export function puedeEnviarCorreo(buzon: string | undefined): buzon is string {
   return (
-    Boolean(buzon) &&
-    GUID.test(process.env.MS_TENANT_ID ?? '') &&
-    GUID.test(process.env.MS_CLIENT_ID ?? '') &&
-    Boolean(process.env.MS_CLIENT_SECRET) &&
-    CORREO.test(process.env.MS_SENDER ?? '')
+    DESTINO.test(buzon ?? '') &&
+    GUID.test(variable('MS_TENANT_ID')) &&
+    GUID.test(variable('MS_CLIENT_ID')) &&
+    variable('MS_CLIENT_SECRET') !== '' &&
+    CORREO.test(variable('MS_SENDER'))
   )
 }
 

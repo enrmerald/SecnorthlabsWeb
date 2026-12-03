@@ -118,7 +118,10 @@ export default async function handler(request: Request): Promise<Response> {
       tipo: 'contact',
       submissionId: peticion.submissionId,
       locale: peticion.locale,
-      estado: `fallo_correo_${envio.codigo}`,
+      // El estado HTTP y, si Microsoft lo da, su código corto (`AADSTS7000222`:
+      // secreto caducado; `ErrorAccessDenied`: buzón fuera del ámbito). Sin él, un
+      // 401 no dice si hay que rotar el secreto o revisar el tenant. Nunca el cuerpo.
+      estado: `fallo_correo_${envio.codigo}${envio.detalle ? `_${envio.detalle}` : ''}`,
       ms: Date.now() - inicio,
     })
     // 503 y no 200. Si el correo no ha salido, no hay constancia de la consulta
