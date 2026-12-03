@@ -1,6 +1,6 @@
 # ISNLA-DOC-0008-REQ-01 · Requisitos y guía de configuración para continuar la implementación
 
-> ⚠️ **Actualización (28/10/2026, issue #2):** para el **aviso del formulario de contacto**, Resend queda **sustituido** por Microsoft Graph, enviando desde el buzón compartido `web@secnorthlabs.eu` del propio tenant. Lo que este documento dice de Resend para ese flujo ya no rige. Sigue vigente para la **entrega del lead de la calculadora** (sobre cifrado, buzón de ingestión), que continúa pendiente y cuyo transporte de correo habrá que decidir de nuevo cuando se desbloquee.
+> ⚠️ **Actualización (03/12/2026):** **Resend queda descartado en el proyecto, también para la entrega del lead de la calculadora.** El aviso del formulario de contacto ya sale por Microsoft Graph desde el buzón compartido `web@secnorthlabs.eu` (issue #2). Todo lo que este documento dice de Resend -cuenta, dominio `notify.secnorthlabs.eu`, API keys, DPA, variables `RESEND_*`- está **obsoleto** y se conserva solo como histórico. El transporte de correo del lead se decidirá cuando se desbloquee (REQ-01, bloques B y C); el sobre cifrado y el buzón de ingestión siguen como se describen aquí.
 
 | Campo | Valor |
 |---|---|

@@ -2179,7 +2179,7 @@ INCIDENT_PHONE=                  # vacío = no se muestra el bloque de incidente
 
 # ── Correo ──
 CONTACT_TO_EMAIL=                # buzón comercial de destino
-SMTP_HOST=                       # o RESEND_API_KEY si se usa proveedor externo
+SMTP_HOST=                       # o las MS_* de Microsoft Graph si se usa proveedor externo
 SMTP_PORT=
 SMTP_USER=
 SMTP_PASS=

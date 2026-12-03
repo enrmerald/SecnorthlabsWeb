@@ -14,8 +14,6 @@ const VARIABLES = [
   'MS_CLIENT_ID',
   'MS_CLIENT_SECRET',
   'MS_SENDER',
-  'RESEND_API_KEY',
-  'RESEND_FROM',
 ] as const
 
 const BUZON = 'operaciones@secnorthlabs.eu'
@@ -78,9 +76,4 @@ describe('puedeEnviarCorreo', () => {
     expect(puedeEnviarCorreo(BUZON)).toBe(false)
   })
 
-  it('las variables de Resend ya no autorizan nada', () => {
-    process.env.RESEND_API_KEY = 're_prueba'
-    process.env.RESEND_FROM = 'ISN Labs Web <web@secnorthlabs.eu>'
-    expect(puedeEnviarCorreo(BUZON)).toBe(false)
-  })
 })

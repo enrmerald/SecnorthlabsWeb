@@ -1,7 +1,7 @@
 
 #	Qué	Quién	Bloquea
-1	Cuenta de Resend y dominio notify.secnorthlabs.eu verificado	Sistemas	B
-2	Dos API keys de Resend (sending_access), producción y staging	Sistemas	B
+1	Descartado: Resend ya no se usa (03/12/2026)	-	-
+2	Descartado: Resend ya no se usa (03/12/2026)	-	-
 3	Buzón leads-ingest@secnorthlabs.eu con sus carpetas	Sistemas	B
 4	Cuatro pares de claves criptográficas (prod y staging)	Sistemas	B
 5	Site ID de Netlify y secreto del proxy firmado	Sistemas	B
@@ -12,7 +12,7 @@
 10	Elección de analítica	Dirección	B para la Fase 8
 11	Confirmar precios de licencia EDR y MDR	Dirección	C - afectan al precio publicado
 12	Retención de las carpetas del buzón	Cumplimiento	C
-13	DPA de Resend aceptado y política de privacidad actualizada	Cumplimiento	C
+13	Política de privacidad actualizada con Netlify y Microsoft 365 como encargados (03/12/2026); sin DPA de Resend	Cumplimiento	C - revisar con asesoría
 14	Export de URLs indexadas de Search Console	Marketing	C
 15	Teléfono de incidentes 24/7: existe o no	Dirección	C
 16	LinkedIn de empresa	Marketing	-
