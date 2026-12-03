@@ -38,10 +38,11 @@ engineStrict: true
 # Los scripts de instalacion son ejecucion de codigo en la maquina de build, asi
 # que se aprueban de uno en uno.
 #
-# En pnpm 11 la clave es allowBuilds (mapa), no onlyBuiltDependencies (lista):
-# allowBuilds la sustituyo en esta version mayor. El plan describe la variante
-# de pnpm 10 porque fijaba 10.34.5; aqui se usa pnpm 11.5.0 por indicacion
-# expresa, de modo que aplica la clave nueva.
+# Desde pnpm 11 la clave es allowBuilds (mapa), no onlyBuiltDependencies (lista):
+# allowBuilds la sustituyo en esa version mayor. El plan describe la variante
+# de pnpm 10 porque fijaba 10.34.5; aqui se usa la version que fija
+# `packageManager` en package.json (una posterior a la 11), de modo que aplica
+# la clave nueva y no hay que repetir aqui el numero.
 allowBuilds:
   # Modulo nativo que el pipeline de imagenes necesita compilado (Fase 11.3).
   sharp: true
