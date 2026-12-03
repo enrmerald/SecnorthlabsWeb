@@ -71,6 +71,17 @@ describe('workflows', () => {
     expect(i('pnpm audit --prod --audit-level=high')).toBeLessThan(i('pnpm build'))
   })
 
+  it('verificar.yml cachea las imagenes con clave exacta, sin restore-keys, antes de los tipos', () => {
+    const v = workflows['verificar.yml']
+    const bloque = /- name: Cache de imagenes procesadas\n((?:        .+\n|\n)+)/.exec(v)
+    expect(bloque, 'falta el paso de cache de imagenes').toBeTruthy()
+    // Una cache parcial de otra version publicaria imagenes que no corresponden.
+    expect(bloque[1]).not.toMatch(/restore-keys/)
+    expect(bloque[1]).toMatch(/hashFiles\('site\/assets\/images\/\*\*'/)
+    expect(bloque[1]).toMatch(/site\/\.cache\/images/)
+    expect(v.indexOf('Cache de imagenes procesadas')).toBeLessThan(v.indexOf('run: pnpm typecheck'))
+  })
+
   it('el workflow de revision de dependencias falla desde gravedad alta', () => {
     expect(workflows['revision-dependencias.yml']).toMatch(/fail-on-severity:\s*high/)
   })

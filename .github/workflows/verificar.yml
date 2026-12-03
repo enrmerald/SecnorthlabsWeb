@@ -84,6 +84,26 @@ jobs:
       - name: Auditoria de dependencias de produccion
         run: pnpm audit --prod --audit-level=high
 
+      # Imagenes derivadas de `site/assets/images/`. Codificarlas (AVIF y WebP en siete
+      # anchos) tarda ~7,5 min en este runner, y `pnpm typecheck` y `pnpm build` las
+      # necesitan: sin cache el job gastaba ~15 min en recodificar lo mismo dos veces y
+      # los e2e se quedaban sin margen (limite de 20 min). `scripts/images-build.mjs` ya es
+      # incremental dentro de un mismo job (la segunda ejecucion tarda ~1 s); esta cache
+      # lo hace tambien entre ejecuciones.
+      #
+      # La clave es EXACTA y no hay `restore-keys`: si cambia un original o el script, se
+      # regenera todo en lugar de arrancar de una cache parcial de otra version. Solo
+      # contiene imagenes derivadas de ficheros del repositorio, nunca secretos, y
+      # `images-build.mjs` ademas comprueba el hash de cada original y que existan todas
+      # las variantes antes de reutilizar nada.
+      - name: Cache de imagenes procesadas
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            site/public/img
+            site/.cache/images
+          key: imagenes-${{ runner.os }}-${{ hashFiles('site/assets/images/**', 'site/scripts/images-build.mjs') }}
+
       # ── Rapido primero: falla en segundos y senala la linea ──
       - name: Lint
         run: pnpm lint
