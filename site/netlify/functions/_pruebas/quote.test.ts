@@ -78,14 +78,43 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation((linea: unknown) => {
     traza.push(String(linea))
   })
+  // La función está apagada por defecto mientras la calculadora siga retirada: el
+  // resto de las pruebas comprueban el motor, así que la encienden.
+  process.env.CALCULADORA_ACTIVA = 'true'
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
+  delete process.env.CALCULADORA_ACTIVA
   for (const nombre of ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_SENDER']) {
     delete process.env[nombre]
   }
   delete process.env.LEAD_MAILBOX_TO
+})
+
+describe('quote · apagada mientras la calculadora esté retirada', () => {
+  it.each([undefined, '', 'false', '1', 'TRUE'])(
+    'con CALCULADORA_ACTIVA=%j responde 404 sin cuerpo y no lee la petición',
+    async (valor) => {
+      if (valor === undefined) delete process.env.CALCULADORA_ACTIVA
+      else process.env.CALCULADORA_ACTIVA = valor
+      const leida = vi.fn()
+      const peticion = new Request('https://www.secnorthlabs.eu/api/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      vi.spyOn(peticion, 'text').mockImplementation(leida)
+      vi.spyOn(peticion, 'json').mockImplementation(leida)
+
+      const respuesta = await handler(peticion)
+
+      expect(respuesta.status).toBe(404)
+      expect(await respuesta.text()).toBe('')
+      expect(leida).not.toHaveBeenCalled()
+      expect(traza).toEqual([])
+    },
+  )
 })
 
 describe('quote · la entrega no implementada no puede declararse hecha', () => {

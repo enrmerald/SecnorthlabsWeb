@@ -164,8 +164,10 @@ interruptor que usan `BLOG_ENABLED` y `CALCULADORA_ACTIVA`.
 pagina, `CalculadoraCliente`, el motor y la funcion `quote` existen y pasan sus
 pruebas; `CALCULADORA_ACTIVA = false` en `routes.ts` la deja fuera del sitio
 mientras Direccion cierra como se calcula el presupuesto (29/07/2026). Todos los
-CTA que apuntaban a ella llevan al formulario de contacto. Para reactivarla:
-poner `true` y devolver esos CTA (barra, Home, MSSP IT, catalogo IT y articulos),
+CTA que apuntaban a ella llevan al formulario de contacto. Mientras tanto `/api/quote`
+responde 404 (salvo con la variable de entorno `CALCULADORA_ACTIVA=true`, que solo
+ponen las pruebas e2e). Para reactivarla:
+poner `true` -en `routes.ts` **y** como variable de entorno en Netlify- y devolver esos CTA (barra, Home, MSSP IT, catalogo IT y articulos),
 la entrada de `check:js` y las pruebas retiradas de `e2e/contexto-no-seguro.spec.ts`
 y `e2e/movil.spec.ts`. La funcion `quote` no tiene limite de peticiones propio (el plan
 Free admite 2 reglas y las usan `contact` y `csp-report`): al reactivarla hay que decidir

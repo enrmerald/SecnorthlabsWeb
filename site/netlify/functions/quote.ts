@@ -5,6 +5,7 @@ import { VALORES_CONTRATO, contratoAEntrada } from '../../pbcg/src/contrato.ts'
 import { CalcInputSchema } from '../../pbcg/src/schemas.ts'
 import { toPublicDto } from '../../pbcg/src/types.ts'
 import {
+  CABECERAS,
   ContactoSchema,
   SobreSchema,
   camposConError,
@@ -47,7 +48,23 @@ import {
  */
 export const config = { path: '/api/quote' }
 
+/**
+ * La calculadora está retirada (`CALCULADORA_ACTIVA = false` en `routes.ts`), pero
+ * esta función seguía desplegada, pública y sin límite de peticiones: cada llamada
+ * ejecutaba el modelo económico sin que nada del sitio la usara. Se apaga con un
+ * interruptor propio y no importando el de `routes.ts`: `netlify/` no depende de
+ * `src/`, y una variable de entorno es lo que Netlify permite cambiar sin tocar
+ * el código. Al reactivar la calculadora hay que poner **las dos cosas**.
+ */
+const calculadoraActiva = () => process.env.CALCULADORA_ACTIVA === 'true'
+
 export default async function handler(request: Request): Promise<Response> {
+  // Antes de leer el cuerpo ni validar nada: un 404 vacío no cuenta que hubo aquí
+  // una función, ni gasta el cálculo.
+  if (!calculadoraActiva()) {
+    return new Response(null, { status: 404, headers: CABECERAS })
+  }
+
   const inicio = Date.now()
 
   const previo = await validarPeticion(request)
