@@ -28,7 +28,7 @@ mensajes, componentes de cliente o el artefacto. `pnpm test:e2e` construye contr
 | Anadir o quitar una pagina | `src/config/routes.ts` (manifiesto) + `src/paginas/registro.tsx` + su renderizador en `src/paginas/` + el namespace en `messages/*.json` |
 | Retirar una pagina sin borrarla | `enabled: false` en su ruta. Sale de navegacion, pie, sitemap, build y pruebas de golpe, y la URL pasa a 404 |
 | Cambiar un texto | `messages/es.json` **y** `messages/en.json`. Nunca cadenas sueltas en el JSX |
-| Publicar un articulo | un `.md` en `content/blog/<idioma>/`. El nombre del fichero es la URL. Ver `content/blog/README.md` |
+| Publicar un articulo | un `.md` en `content/blog/<idioma>/`. El nombre del fichero es la URL. Ver `content/blog/README.md`. Con `date` futura queda programado: no sale hasta un build posterior a esa fecha (`CONTENT_BUILD_NOW` para previsualizarlo; `publicacion-programada.yml` provoca el build) |
 | Anadir una imagen | el original en `assets/images/`; `images:build` genera `public/img/` y `src/generated/images.json` |
 | Tocar el modelo economico | `pbcg/`. **Jamas** desde `src/` |
 | Cambiar una plantilla de correo | `netlify/functions/_plantillas/`. Se ve con `pnpm correos:preview`, que no envia nada. Tablas y CSS en linea: el navegador de la vista previa es mas permisivo que Outlook |

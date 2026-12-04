@@ -14,7 +14,7 @@ sobrescribas.
 Una carpeta de codigo y varias de apoyo, sin workspace que las una:
 
 - **`site/`** - **todo el sitio**. Next.js 16 (App Router) con `output: 'export'`,
-  las 37 paginas estaticas, las tres Netlify Functions (contacto, calculadora y
+  las 39 paginas estaticas, las tres Netlify Functions (contacto, calculadora y
   receptor de informes CSP) y el motor PBCG. Aqui ocurre todo el desarrollo.
 - **`contracts/`** - contrato de ingestion para EspoCRM, mapeo de enums y los
   vectores de oro del PBCG, compartidos con el servicio local de importacion, que
@@ -62,8 +62,18 @@ site/
 Un articulo es **un fichero** en `content/blog/<idioma>/<slug>.md`; el nombre del
 fichero es la URL. `content:build` valida la cabecera con zod, convierte el
 Markdown a HTML y emite `src/generated/blog.json`, que es lo unico que leen las
-paginas. Hoy hay **22 articulos publicados en espanol**; los 22 equivalentes en
-ingles siguen en `content/blog/en/` sin compilarse (`IDIOMAS_ACTIVOS`).
+paginas. Hoy hay **24 articulos en espanol** (el 24.º, el del registro de
+actividades de tratamiento, tiene `date: 2026-12-09` y sale en el primer build
+posterior); los 22 articulos en ingles siguen en `content/blog/en/` sin compilarse
+(`IDIOMAS_ACTIVOS`) y los dos ultimos no tienen traduccion.
+
+**Un articulo con fecha futura no se publica.** `content:build` lo oculta (pagina,
+listado y sitemap) hasta el primer build posterior a su `date`; como el sitio es
+estatico, ese build lo tiene que provocar alguien: un push, *Trigger deploy* en
+Netlify o `.github/workflows/publicacion-programada.yml`, que llama a un build
+hook (secreto `NETLIFY_BUILD_HOOK`) el 09/12/2026 a las 07:15 UTC. `CONTENT_BUILD_NOW`
+fija el «ahora» para previsualizar. Un articulo programado no puede estar
+enlazado desde otro publicado (rompe el build).
 
 El conversor (`markdown-it`) **se queda en el build**: no viaja al navegador, asi
 que publicar veinte articulos mas no mueve el presupuesto de `check:js`. El mismo
@@ -104,8 +114,8 @@ pnpm preview          # sirve out/ con scripts/static-server.mjs (no existe `nex
 
 pnpm lint             # eslint . --max-warnings=0 (`next lint` no existe en Next 16)
 pnpm typecheck        # tsc --noEmit
-pnpm test             # content:build → vitest run · 344 pruebas en 22 ficheros
-pnpm test:e2e         # playwright test · 416 pruebas en cuatro anchuras, contra out/
+pnpm test             # content:build → vitest run · 419 pruebas en 22 ficheros
+pnpm test:e2e         # playwright test · 420 pruebas en cuatro anchuras, contra out/
 
 pnpm check:i18n       # es.json y en.json, misma estructura de claves
 pnpm check:routes     # ningun RouteId sin registrar, ningun slug duplicado por idioma
@@ -140,8 +150,8 @@ que antes hacia el layout de idioma (`<html lang>`, cabecera y pie), fijo a
 `DEFAULT_LOCALE`. Devolver el ingles exige recuperar ese segmento; el detalle
 completo esta en `PLAN-solo-espanol.md` mientras siga vigente.
 
-El artefacto son **37 paginas HTML**: 15 rutas activas -la 404 es una de ellas- y
-22 articulos, todo en espanol y sin prefijo. En `out/` hay dos ficheros mas,
+El artefacto son **39 paginas HTML**: 15 rutas activas -la 404 es una de ellas- y
+24 articulos, todo en espanol y sin prefijo. En `out/` hay dos ficheros mas,
 `404.html` y `_not-found/index.html`, que son la misma pagina que `/404/`: Next
 la escribe tres veces porque el path del manifiesto coincide con el que reserva
 para `app/not-found.tsx`. Con el ingles activo (`IDIOMAS_ACTIVOS = ['es', 'en']`)
