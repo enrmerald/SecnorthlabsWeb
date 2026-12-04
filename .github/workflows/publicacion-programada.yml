@@ -1,0 +1,72 @@
+# Publicacion programada del blog: dispara un build de Netlify a una hora fija.
+#
+# ═══════════════════════════════════════════════════════════════════════════════
+# POR QUE EXISTE
+#
+# El sitio es estatico (`output: 'export'`): no hay servidor que compare la fecha de
+# un articulo con la de hoy en cada peticion. `content:build` oculta los articulos
+# con `date` futura y los publica en el primer build posterior a esa fecha, pero un
+# build no ocurre solo: sin este workflow habria que acordarse de pulsar «Trigger
+# deploy» en Netlify. Netlify no tiene builds programados propios, asi que se
+# programa aqui y se le avisa por un build hook.
+#
+# Articulo que depende de esto: `rgpd-registro-actividades-tratamiento-1000-empleados`
+# (date 2026-12-09T07:00:00Z). El cron va 15 minutos despues.
+#
+# FIABILIDAD: GitHub puede retrasar o descartar un cron puntual, y como este solo se
+# dispara una vez al ano no hay un «proximo» que lo compense. Por eso hay un segundo
+# cron de respaldo dos horas despues y el `curl` reintenta los fallos transitorios.
+# Si los dos funcionan, solo hay un build de mas. Si falla, GitHub avisa por correo a
+# quien edito el cron por ultima vez; aun asi, el 09/12 a las 08:00 hay que comprobar
+# a mano que `/blog/rgpd-registro-actividades-tratamiento-1000-empleados/` responde 200.
+#
+# SECRETO: `NETLIFY_BUILD_HOOK` (Settings → Secrets and variables → Actions) con la
+# URL del build hook de Netlify sobre `main`. Quien tenga esa URL puede lanzar
+# builds: no se escribe en el repositorio ni en ningun log.
+#
+# RETIRADA: se puede borrar a partir del 10/12/2026 (junto con su prueba en
+# `site/scripts/workflows.test.mjs`). Si se queda, el cron se repite cada 9 de
+# diciembre y solo provoca un build normal, sin efecto sobre el contenido.
+#
+# Los workflows con `schedule` solo se ejecutan desde la rama por defecto: tiene que
+# estar fusionado en `main` antes de la fecha. Si el cron fallara, el respaldo es el
+# boton «Trigger deploy» de Netlify.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+name: publicacion-programada
+
+on:
+  schedule:
+    # Minuto 15, hora 7 (UTC), dia 9, mes 12.
+    - cron: '15 7 9 12 *'
+    # Respaldo: si el de las 07:15 se descarta, este provoca el build. Si ambos
+    # funcionan, solo hay un build de mas, sin efecto sobre el contenido.
+    - cron: '15 9 9 12 *'
+  # Para lanzarlo a mano y comprobar que el build hook responde.
+  workflow_dispatch:
+
+# No usa el codigo del repositorio ni el token: solo lee el secreto del hook.
+permissions:
+  contents: read
+
+concurrency:
+  group: publicacion-programada
+  cancel-in-progress: false
+
+jobs:
+  disparar-build:
+    name: disparar build de Netlify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Sin acciones de terceros: un `curl` basta y no hay nada que fijar por SHA.
+      - name: Llamar al build hook de Netlify
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+        run: |
+          if [ -z "$NETLIFY_BUILD_HOOK" ]; then
+            echo "Falta el secreto NETLIFY_BUILD_HOOK" >&2
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors -X POST -d '{}' "$NETLIFY_BUILD_HOOK"
+          echo "Build de Netlify solicitado"

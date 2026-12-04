@@ -72,6 +72,38 @@ la página como `<h1>`, así que **no se repite como encabezado**.
 | `originalUrl` | No | Solo para los artículos migrados. Informativo |
 | `draft` | No | `true` deja el artículo fuera del sitio: ni página, ni listado, ni sitemap |
 
+### Programar un artículo (fecha futura)
+
+Un artículo con `date` posterior al momento del build **no se publica**: no sale
+la página, ni el listado, ni el sitemap, y `content:build` lo avisa
+(`programado para …`). Sale en el **primer build posterior a esa fecha**.
+
+Ojo: el sitio es estático, así que nada se publica solo al llegar la fecha. Hace
+falta que ese día haya un despliegue, ya sea un push a `main`, el botón *Trigger
+deploy* de Netlify o el workflow `publicacion-programada.yml`, que llama a un
+*build hook* de Netlify a una hora fija. Si programas un artículo, programa
+también ese build.
+
+Para ver en local un artículo antes de su día:
+
+```bash
+CONTENT_BUILD_NOW=2026-12-09T08:00:00.000Z pnpm build
+```
+
+⚠️ Ese build reescribe `site/public/sitemap-google.xml`, que **está versionado**, con
+el artículo programado dentro. Al terminar, antes de hacer `git add`, restáuralo:
+
+```bash
+git restore site/public/sitemap-google.xml
+```
+
+Si no, el sitemap de producción anunciaría una URL que da 404 hasta su fecha.
+`seo:build` lo avisa por consola cuando `CONTENT_BUILD_NOW` está fijado.
+
+Un artículo programado no puede estar enlazado desde otro publicado: el enlace
+rompería el build hasta que el programado salga. Añade ese enlace el día que se
+publique.
+
 ### El formato de la cabecera es un subconjunto de YAML, no YAML
 
 Solo se admiten tres formas, y cualquier otra cosa **rompe el build a propósito**:

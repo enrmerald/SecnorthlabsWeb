@@ -150,6 +150,17 @@ User-agent: *
 Disallow: /
 `
 
+// Con CONTENT_BUILD_NOW el blog.json incluye articulos que aun no estan publicados, y
+// este script los vuelca en un fichero VERSIONADO (public/sitemap-google.xml). Se avisa
+// para que un preview no acabe commiteado y anuncie en produccion URLs que dan 404.
+// Se descarto fallar el build: previsualizar con esa variable es un uso legitimo.
+if (process.env.CONTENT_BUILD_NOW) {
+  console.warn(
+    'seo:build · AVISO · CONTENT_BUILD_NOW esta fijado: los sitemaps pueden incluir articulos programados. ' +
+      'No los commitees: git restore site/public/sitemap-google.xml',
+  )
+}
+
 await mkdir(publicDir, { recursive: true })
 await writeFile(join(publicDir, 'sitemap.xml'), sitemap, 'utf8')
 await writeFile(join(publicDir, 'sitemap-google.xml'), sitemapGoogle, 'utf8')

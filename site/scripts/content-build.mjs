@@ -55,6 +55,15 @@ const errores = []
 /** @type {string[]} */
 const avisos = []
 
+// `CONTENT_BUILD_NOW` fija el «ahora» del filtro de articulos programados: sirve
+// para previsualizar un articulo antes de su dia y para pruebas deterministas.
+// En produccion no se define y manda el reloj.
+const ahora = process.env.CONTENT_BUILD_NOW ? new Date(process.env.CONTENT_BUILD_NOW) : new Date()
+if (Number.isNaN(ahora.getTime())) {
+  console.error(`content:build · CONTENT_BUILD_NOW no es una fecha ISO valida: ${process.env.CONTENT_BUILD_NOW}`)
+  process.exit(1)
+}
+
 // ── Markdown ─────────────────────────────────────────────────────────────────
 // `html: false` es una decision de seguridad, no de estilo: el HTML crudo de un
 // .md se escapa en lugar de inyectarse, asi que el cuerpo que acaba en
@@ -160,6 +169,17 @@ for (const locale of LOCALES) {
     const meta = analizado.data
     if (meta.draft === 'true') {
       avisos.push(`${ruta} · borrador: no se publica`)
+      continue
+    }
+
+    // Fecha futura = articulo programado. El sitio es estatico y no hay servidor
+    // que compare la fecha en cada peticion, asi que el filtro tiene que ser de
+    // build: el articulo sale en el primer build posterior a su `date`. Se
+    // descarto ocultarlo en el navegador porque la URL, el HTML y el sitemap
+    // seguirian siendo publicos. Quien programa un articulo tiene que garantizar
+    // ese build (ver `publicacion-programada.yml`).
+    if (Date.parse(meta.date) > ahora.getTime()) {
+      avisos.push(`${ruta} · programado para ${meta.date}: no se publica aun`)
       continue
     }
 
