@@ -53,17 +53,45 @@ describe('content:build', () => {
         (f) => f.endsWith('.md') && f !== 'README.md' && !f.startsWith('_'),
       )
 
-      const borradores = (
+      // Un articulo no sale si es borrador o si su fecha aun no ha llegado
+      // (articulo programado: ver el filtro de fecha en content-build.mjs).
+      const ahora = Date.now()
+      const ocultos = (
         await Promise.all(
           ficheros.map(async (f) => {
             const texto = await readFile(join(root, 'content', 'blog', locale, f), 'utf8')
-            return /^draft:\s*true$/m.test(texto)
+            const fecha = /^date:\s*(\S+)$/m.exec(texto)?.[1]
+            return /^draft:\s*true$/m.test(texto) || (fecha && Date.parse(fecha) > ahora)
           }),
         )
       ).filter(Boolean).length
 
-      expect(compilado[locale]).toHaveLength(ficheros.length - borradores)
+      expect(compilado[locale]).toHaveLength(ficheros.length - ocultos)
     }
+  })
+
+  it('ningun articulo publicado tiene fecha futura', async () => {
+    const compilado = JSON.parse(
+      await readFile(join(root, 'src', 'generated', 'blog.json'), 'utf8'),
+    )
+    const ahora = Date.now()
+
+    for (const locale of IDIOMAS_ACTIVOS) {
+      for (const articulo of compilado[locale]) {
+        expect(Date.parse(articulo.date), `${locale}/${articulo.slug}`).toBeLessThanOrEqual(ahora)
+      }
+    }
+  })
+
+  it('rechaza un CONTENT_BUILD_NOW que no es una fecha', () => {
+    expect(() =>
+      execFileSync(process.execPath, [join(root, 'scripts', 'content-build.mjs')], {
+        cwd: root,
+        encoding: 'utf8',
+        stdio: 'pipe',
+        env: { ...process.env, CONTENT_BUILD_NOW: 'manana' },
+      }),
+    ).toThrow(/CONTENT_BUILD_NOW/)
   })
 
   // Los dos casos siguientes son de corpus y no dependen de como este escrita la
