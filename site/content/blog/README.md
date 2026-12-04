@@ -90,6 +90,16 @@ Para ver en local un artículo antes de su día:
 CONTENT_BUILD_NOW=2026-12-09T08:00:00.000Z pnpm build
 ```
 
+⚠️ Ese build reescribe `site/public/sitemap-google.xml`, que **está versionado**, con
+el artículo programado dentro. Al terminar, antes de hacer `git add`, restáuralo:
+
+```bash
+git restore site/public/sitemap-google.xml
+```
+
+Si no, el sitemap de producción anunciaría una URL que da 404 hasta su fecha.
+`seo:build` lo avisa por consola cuando `CONTENT_BUILD_NOW` está fijado.
+
 Un artículo programado no puede estar enlazado desde otro publicado: el enlace
 rompería el build hasta que el programado salga. Añade ese enlace el día que se
 publique.
