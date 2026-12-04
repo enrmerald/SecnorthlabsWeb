@@ -58,5 +58,5 @@ jobs:
             echo "Falta el secreto NETLIFY_BUILD_HOOK" >&2
             exit 1
           fi
-          curl --fail --silent --show-error --max-time 30 -X POST "$NETLIFY_BUILD_HOOK"
+          curl --fail --silent --show-error --max-time 30 -X POST -d '{}' "$NETLIFY_BUILD_HOOK"
           echo "Build de Netlify solicitado"
