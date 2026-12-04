@@ -11,6 +11,14 @@ const workflows = Object.fromEntries(
 )
 const nombres = Object.keys(workflows)
 
+// Workflows que no usan ninguna accion de terceros (solo `run:`). Las pruebas de
+// «accion fijada por SHA» y «checkout sin credenciales» exigen al menos una accion
+// por fichero para no pasar en vacio, asi que estos quedan fuera de ellas; una
+// prueba aparte comprueba que de verdad no usan ninguna, para que esta excepcion
+// no pueda esconder una accion sin fijar.
+const SIN_ACCIONES = ['publicacion-programada.yml']
+const conAcciones = nombres.filter((f) => !SIN_ACCIONES.includes(f))
+
 /**
  * Pruebas de los workflows de GitHub Actions.
  *
@@ -23,11 +31,16 @@ const nombres = Object.keys(workflows)
  * tienen una forma muy regular y se leen por lineas.
  */
 describe('workflows', () => {
-  it('hay los tres esperados', () => {
-    expect(nombres.sort()).toEqual(['codeql.yml', 'revision-dependencias.yml', 'verificar.yml'])
+  it('hay los cuatro esperados', () => {
+    expect(nombres.sort()).toEqual([
+      'codeql.yml',
+      'publicacion-programada.yml',
+      'revision-dependencias.yml',
+      'verificar.yml',
+    ])
   })
 
-  it.each(nombres)('%s: toda accion esta fijada por SHA de 40 caracteres, con la version en el comentario', (f) => {
+  it.each(conAcciones)('%s: toda accion esta fijada por SHA de 40 caracteres, con la version en el comentario', (f) => {
     const usos = [...workflows[f].matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)(.*)$/gm)]
     expect(usos.length).toBeGreaterThan(0)
     for (const [, accion, resto] of usos) {
@@ -43,7 +56,7 @@ describe('workflows', () => {
     expect(m[1]).not.toMatch(/:\s*write/)
   })
 
-  it.each(nombres)('%s: ningun checkout deja las credenciales en disco', (f) => {
+  it.each(conAcciones)('%s: ningun checkout deja las credenciales en disco', (f) => {
     const bloques = workflows[f].split(/(?=\n\s*(?:-\s+)?(?:name:.*\n\s*)?uses: actions\/checkout)/)
     const checkouts = bloques.filter((b) => /uses:\s*actions\/checkout@/.test(b))
     expect(checkouts.length).toBeGreaterThan(0)
@@ -52,6 +65,21 @@ describe('workflows', () => {
 
   it.each(nombres)('%s: no hay tabuladores, que el YAML no admite', (f) => {
     expect(workflows[f]).not.toMatch(/\t/)
+  })
+
+  it.each(SIN_ACCIONES)('%s: no usa ninguna accion de terceros', (f) => {
+    expect(workflows[f]).not.toMatch(/^\s*(?:-\s+)?uses:/m)
+  })
+
+  it('publicacion-programada.yml dispara el build el 9/12 despues de la hora del articulo y no expone el secreto', () => {
+    const w = workflows['publicacion-programada.yml']
+    // 07:15 UTC, despues de `date: 2026-12-09T07:00:00.000Z` del articulo programado.
+    expect(w).toMatch(/cron:\s*'15 7 9 12 \*'/)
+    expect(w).toMatch(/workflow_dispatch:/)
+    // El secreto solo entra por `secrets.` y se consume como variable de entorno.
+    expect(w).toMatch(/NETLIFY_BUILD_HOOK:\s*\$\{\{\s*secrets\.NETLIFY_BUILD_HOOK\s*\}\}/)
+    expect(w).not.toMatch(/api\.netlify\.com\/build_hooks\/[0-9a-f]/i)
+    expect(w).toMatch(/curl\b[^\n]*"\$NETLIFY_BUILD_HOOK"/)
   })
 
   it('solo codeql.yml pide escribir en security-events, y solo a nivel de job', () => {
