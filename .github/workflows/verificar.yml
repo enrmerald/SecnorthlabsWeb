@@ -49,7 +49,7 @@ jobs:
       # Las acciones van fijadas por SHA de commit, con la version en el comentario:
       # una etiqueta (`@v4`) se puede mover y ejecutar codigo distinto del revisado.
       # Dependabot (package-ecosystem github-actions) actualiza el SHA y el comentario.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # El workflow no hace `git push`: no hay motivo para dejar el token
           # guardado en .git/config, donde lo leeria cualquier paso posterior.
