@@ -6,6 +6,7 @@ import {
   SobreSchema,
   buzonContacto,
   camposConError,
+  correoSinConfigurar,
   entorno,
   error,
   esProbableBot,
@@ -30,15 +31,15 @@ import { avisoContacto } from './_plantillas/aviso-contacto.ts'
  * ═══════════════════════════════════════════════════════════════════════════
  * Este flujo NO usa el sobre cifrado de MIG-02 §9, y es una decisión, no un
  * olvido. Aquel sobre existe para que un buzón que lee un programa pueda
- * alimentar EspoCRM sin que Resend ni el proveedor de correo vean los datos.
- * Aquí el destinatario es un buzón que lee una persona: cifrar el contenido lo
- * dejaría ilegible justo para quien tiene que atender la consulta.
+ * alimentar EspoCRM sin que el proveedor de correo vea los datos. Aquí el
+ * destinatario es un buzón que lee una persona: cifrar el contenido lo dejaría
+ * ilegible justo para quien tiene que atender la consulta.
  *
- * El coste asumido: Resend trata datos personales en claro (nombre, correo,
- * teléfono y mensaje). Obliga a tener el DPA aceptado y a que la política de
- * privacidad lo refleje (REQ-01 §H). Lo que sí se mantiene es la regla de no
- * poner datos personales en el asunto ni en las trazas, que es donde quedarían
- * registrados y consultables sin abrir el mensaje.
+ * El coste asumido: Microsoft 365 trata datos personales en claro (nombre,
+ * correo, teléfono y mensaje), como encargado del tratamiento. La política de
+ * privacidad tiene que reflejarlo (REQ-01 §H). Lo que sí se mantiene es la regla
+ * de no poner datos personales en el asunto ni en las trazas, que es donde
+ * quedarían registrados y consultables sin abrir el mensaje.
  * ═══════════════════════════════════════════════════════════════════════════
  */
 export default async function handler(request: Request): Promise<Response> {
@@ -71,14 +72,30 @@ export default async function handler(request: Request): Promise<Response> {
   const entornoActual = entorno()
 
   if (!puedeEnviarCorreo(buzon)) {
+    // Sin nada configurado es el modo prueba buscado: se valida, se responde y se
+    // declara que no se envió. Con la configuración a medias o mal formada NO: eso
+    // es un error de despliegue, y contestar `ok` perdería en silencio cada
+    // consulta real. Se responde 503, como en cualquier otro fallo de envío, y la
+    // traza lo distingue sin llevar ningún valor de las variables.
+    if (correoSinConfigurar(buzon)) {
+      registrar({
+        tipo: 'contact',
+        submissionId: peticion.submissionId,
+        locale: peticion.locale,
+        estado: 'modo_prueba',
+        ms: Date.now() - inicio,
+      })
+      return responder({ ok: true, reference: referencia, delivery: 'skipped' })
+    }
+
     registrar({
       tipo: 'contact',
       submissionId: peticion.submissionId,
       locale: peticion.locale,
-      estado: 'modo_prueba',
+      estado: 'config_invalida',
       ms: Date.now() - inicio,
     })
-    return responder({ ok: true, reference: referencia, delivery: 'skipped' })
+    return error('unavailable', 503)
   }
 
   const aviso = avisoContacto({
@@ -101,21 +118,16 @@ export default async function handler(request: Request): Promise<Response> {
     asunto:
       entornoActual === 'production' ? aviso.asunto : `[${entornoActual.toUpperCase()}] ${aviso.asunto}`,
     html: aviso.html,
-    texto: aviso.texto,
     // Responder al correo escribe a la persona, no al buzón. Es la diferencia
     // entre atender la consulta y tener que copiar la dirección a mano.
     responderA: peticion.contact.email,
-    idempotencia: `isnlabs/${entornoActual}/contact/${peticion.submissionId}`,
+    // Graph no tiene clave de idempotencia: si un envío se duplica, esta
+    // cabecera es lo que permite reconocerlo en el buzón.
     cabeceras: {
-      'X-ISNLabs-Schema': peticion.schemaVersion,
       'X-ISNLabs-Submission': peticion.submissionId,
       'X-ISNLabs-Type': 'contact',
       'X-ISNLabs-Environment': entornoActual,
-      // Referencia de entidad: es lo que usan los clientes de correo para no
-      // agrupar dos consultas distintas en la misma conversación.
-      'X-Entity-Ref-ID': peticion.submissionId,
     },
-    etiquetas: { type: 'contact', environment: entornoActual, schema: '1_0' },
   })
 
   if (!envio.ok) {
@@ -123,7 +135,10 @@ export default async function handler(request: Request): Promise<Response> {
       tipo: 'contact',
       submissionId: peticion.submissionId,
       locale: peticion.locale,
-      estado: `fallo_correo_${envio.codigo}`,
+      // El estado HTTP y, si Microsoft lo da, su código corto (`AADSTS7000222`:
+      // secreto caducado; `ErrorAccessDenied`: buzón fuera del ámbito). Sin él, un
+      // 401 no dice si hay que rotar el secreto o revisar el tenant. Nunca el cuerpo.
+      estado: `fallo_correo_${envio.codigo}${envio.detalle ? `_${envio.detalle}` : ''}`,
       ms: Date.now() - inicio,
     })
     // 503 y no 200. Si el correo no ha salido, no hay constancia de la consulta
@@ -144,12 +159,49 @@ export default async function handler(request: Request): Promise<Response> {
 }
 
 /**
+ * Ruta pública y límite de peticiones de la función.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Con `path`, la función **solo** responde en `/api/contact`: la URL por defecto
+ * (`/.netlify/functions/contact`) deja de estar activa. Antes la ruta pública era
+ * una redirección de `netlify.toml` que reescribía a esa URL, y el límite colgaba
+ * de la redirección: quien llamaba a la URL de la función directamente se saltaba
+ * el límite, y con él el único freno al volumen de correos que salen del buzón.
+ *
+ * El límite vive aquí y no en `netlify.toml` porque Netlify no admite límites de
+ * funciones en el fichero de configuración, y se evalúa antes de ejecutar la
+ * función, así que lo que se corta no gasta ejecuciones ni cuota de Microsoft
+ * Graph.
+ *
+ * 20 peticiones por minuto y por IP es el valor de MIG-02 §7.2. Es holgado a
+ * propósito: detrás de una misma IP puede haber una oficina entera, y un límite
+ * estrecho cortaría a personas reales sin decirles por qué. Lo que filtra el
+ * envío automatizado no es esto sino el honeypot y la comprobación de tiempo; esto
+ * solo pone un techo al volumen. `aggregateBy: ['domain']` a secas es solo de
+ * Enterprise, de ahí `ip` + `domain`.
+ *
+ * ⚠️ El plan Free admite **2 reglas por proyecto** (5 en Pro). Esta es una, la de
+ * `csp-report` es la otra. `quote` no tiene regla propia mientras la calculadora
+ * siga retirada: si vuelve, hace falta un plan con más reglas o decidir cuál se
+ * cede. Tiene que ser un literal: Netlify lo lee del código sin ejecutarlo.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+export const config = {
+  path: '/api/contact',
+  rateLimit: {
+    windowLimit: 20,
+    windowSize: 60,
+    aggregateBy: ['ip', 'domain'],
+  },
+}
+
+/**
  * Las necesidades admitidas, tomadas de los propios ficheros de mensajes.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * `need` era texto libre de hasta 60 caracteres, **y va en el asunto del
  * correo**. Eso permitía a cualquiera que llamase al endpoint escribir lo que
- * quisiera en la línea de asunto de un correo que llega a `info@` con la marca
+ * quisiera en la línea de asunto de un correo que llega a `operaciones@` con la marca
  * de ISN Labs: publicidad, una orden dirigida a quien lo lea, o una dirección
  * falsa a la que responder.
  *

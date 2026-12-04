@@ -5,6 +5,7 @@ import { VALORES_CONTRATO, contratoAEntrada } from '../../pbcg/src/contrato.ts'
 import { CalcInputSchema } from '../../pbcg/src/schemas.ts'
 import { toPublicDto } from '../../pbcg/src/types.ts'
 import {
+  CABECERAS,
   ContactoSchema,
   SobreSchema,
   camposConError,
@@ -35,7 +36,35 @@ import {
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
+/**
+ * Ruta pública. Con `path`, la función solo responde en `/api/quote` y no en
+ * `/.netlify/functions/quote` (ver `contact.ts`).
+ *
+ * Sin `rateLimit`, a propósito y con su coste: el plan Free admite 2 reglas y las
+ * usan `contact` y `csp-report`. Mientras la calculadora siga retirada, esta
+ * función no envía nada -`delivery` es siempre `skipped`-, así que lo único que
+ * se expone es el cálculo. Al reactivarla hay que decidir qué regla se cede o
+ * pasar a un plan con más.
+ */
+export const config = { path: '/api/quote' }
+
+/**
+ * La calculadora está retirada (`CALCULADORA_ACTIVA = false` en `routes.ts`), pero
+ * esta función seguía desplegada, pública y sin límite de peticiones: cada llamada
+ * ejecutaba el modelo económico sin que nada del sitio la usara. Se apaga con un
+ * interruptor propio y no importando el de `routes.ts`: `netlify/` no depende de
+ * `src/`, y una variable de entorno es lo que Netlify permite cambiar sin tocar
+ * el código. Al reactivar la calculadora hay que poner **las dos cosas**.
+ */
+const calculadoraActiva = () => process.env.CALCULADORA_ACTIVA === 'true'
+
 export default async function handler(request: Request): Promise<Response> {
+  // Antes de leer el cuerpo ni validar nada: un 404 vacío no cuenta que hubo aquí
+  // una función, ni gasta el cálculo.
+  if (!calculadoraActiva()) {
+    return new Response(null, { status: 404, headers: CABECERAS })
+  }
+
   const inicio = Date.now()
 
   const previo = await validarPeticion(request)
@@ -80,7 +109,7 @@ export default async function handler(request: Request): Promise<Response> {
   //
   // La entrega cifrada del TODO de abajo no está implementada. Preguntar por las
   // variables de entorno hacía que `delivery` pasara a `'sent'` el día que
-  // alguien definiera `LEAD_MAILBOX_TO` -y `RESEND_API_KEY` y `RESEND_FROM` ya
+  // alguien definiera `LEAD_MAILBOX_TO` -y las variables `MS_*` del correo ya
   // están puestas en producción para el formulario de contacto-, de modo que la
   // función habría empezado a responder «enviado» sin enviar nada y cada lead se
   // habría perdido sin dejar rastro. Es justo lo contrario de lo que razona
@@ -91,7 +120,7 @@ export default async function handler(request: Request): Promise<Response> {
   const enviado = false
 
   // TODO(entrega): firmar (JWS Ed25519), cifrar (JWE RSA-OAEP-256) y enviar
-  // por Resend al buzón de ingestión, más el correo con la estimación al
+  // por correo al buzón de ingestión, más el correo con la estimación al
   // interesado. Pendiente de que exista el buzón y el dominio verificado
   // (ISNLA-DOC-0008-REQ-01, bloques A y B). Al implementarlo, `enviado` pasa a
   // ser el resultado real del envío.

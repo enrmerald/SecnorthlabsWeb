@@ -9,19 +9,40 @@ packages:
   - '.'
 
 # Barrera de cadena de suministro: no resolver versiones publicadas hace menos
-# de 24 h (1440 minutos). Es la primera de las tres capas de la seccion 12.4;
-# las otras dos son el cooldown de Dependabot y el age gate propio de CI.
-minimumReleaseAge: 1440
+# de 7 dias (10080 minutos). Es la primera de las tres capas de la seccion 12.4;
+# las otras dos son el cooldown de Dependabot y `pnpm check:age`, que comprueba
+# en CI el lockfile ya resuelto (y tiene este minimo escrito tambien: rebajarlo
+# aqui sin tocar el script hace fallar el CI).
+#
+# Antes eran 24 h. Siete dias dan margen a que se detecte y retire un paquete
+# publicado con malware, que es el ataque que esta barrera existe para frenar.
+minimumReleaseAge: 10080
+
+# Estricto: si una version no cumple la antiguedad, la instalacion FALLA en CI y
+# pregunta en local, en lugar de colarla. Sin esto, pnpm 11 puede anadir la
+# version reciente a `minimumReleaseAgeExclude` por su cuenta. Se escribe aunque
+# pnpm ya lo asuma al fijar `minimumReleaseAge`, para no depender de ese efecto.
+minimumReleaseAgeStrict: true
+
+# Unica via de excepcion, para un parche de seguridad urgente que aun no cumpla
+# los 7 dias. Cada entrada va con una linea de comentario encima que dice: motivo,
+# fecha de alta y fecha de retirada prevista. `pnpm check:age` avisa cuando una
+# entrada ya cumple la antiguedad, para que se retire y no se acumulen.
+#
+#   # next 16.4.1: corrige avisos criticos (GHSA-xxxx). Alta 2026-10-29, retirar 2026-11-05.
+#   - next@16.4.1
+minimumReleaseAgeExclude: []
 
 engineStrict: true
 
 # Los scripts de instalacion son ejecucion de codigo en la maquina de build, asi
 # que se aprueban de uno en uno.
 #
-# En pnpm 11 la clave es allowBuilds (mapa), no onlyBuiltDependencies (lista):
-# allowBuilds la sustituyo en esta version mayor. El plan describe la variante
-# de pnpm 10 porque fijaba 10.34.5; aqui se usa pnpm 11.5.0 por indicacion
-# expresa, de modo que aplica la clave nueva.
+# Desde pnpm 11 la clave es allowBuilds (mapa), no onlyBuiltDependencies (lista):
+# allowBuilds la sustituyo en esa version mayor. El plan describe la variante
+# de pnpm 10 porque fijaba 10.34.5; aqui se usa la version que fija
+# `packageManager` en package.json (una posterior a la 11), de modo que aplica
+# la clave nueva y no hay que repetir aqui el numero.
 allowBuilds:
   # Modulo nativo que el pipeline de imagenes necesita compilado (Fase 11.3).
   sharp: true
@@ -35,3 +56,21 @@ allowBuilds:
   # vez hace falta alguno, se aprueba aqui de forma explicita y razonada.
   '@parcel/watcher': false
   '@swc/core': false
+
+# Versiones minimas forzadas de dependencias TRANSITIVAS con avisos de seguridad.
+#
+# `next` empaqueta su propio postcss 8.4.31, que arrastra `nanoid` y
+# `source-map-js` en versiones con denegacion de servicio (GHSA-2v37-7h3g-55p8 y
+# GHSA-68fv-2mgg-jv7q). Solo corre en el build, pero no hay motivo para dejar el
+# aviso abierto: los dos rangos son compatibles con lo que pide postcss (`^3.3.6`
+# y `^1.0.2`). Retirar cada linea cuando una version de `next` ya traiga el
+# parche, y comprobarlo con `pnpm audit --prod`.
+overrides:
+  'nanoid@<3.3.18': '3.3.20'
+  'source-map-js@<1.2.2': '1.2.2'
+  # Solo herramientas de desarrollo (eslint, vitest): no llegan al artefacto ni a las funciones.
+  'brace-expansion@<2': '1.1.21'
+  'brace-expansion@>=5 <5.0.12': '5.0.12'
+  'js-yaml@<4.3.2': '4.3.2'
+  'vite@<8.1.6': '8.1.6'
+  'zod@<4.6.6': '4.6.7'

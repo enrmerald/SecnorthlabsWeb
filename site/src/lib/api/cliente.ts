@@ -10,7 +10,7 @@
  *   proyecto; al meterlo dentro de `site` ya no hay salto entre sitios que
  *   firmar. Y la firma JWS de Netlify solo funciona proxificando a sitios
  *   externos, de modo que tampoco habría funcionado.
- * - **Ningún secreto llega al navegador.** Las claves de Resend y de cifrado
+ * - **Ningún secreto llega al navegador.** Las credenciales de Microsoft (Entra ID) y las claves de cifrado
  *   viven en las variables de entorno de la función, en servidor.
  * - **El servidor recalcula siempre.** Nada de lo que se envíe desde aquí como
  *   total, horquilla, tamaño u horas se tiene por fiable: si viaja en el cuerpo,

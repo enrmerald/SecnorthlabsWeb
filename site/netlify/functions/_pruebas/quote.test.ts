@@ -9,7 +9,7 @@ import handler from '../quote.ts'
  * cifrada del lead no esta implementada, y la funcion no puede decir que si**.
  *
  * Antes, `delivery` se derivaba de `puedeEnviarCorreo(buzonIngestion())`. Como
- * `RESEND_API_KEY` y `RESEND_FROM` ya estan definidas en produccion para el
+ * las variables `MS_*` del correo ya estan definidas en produccion para el
  * formulario de contacto, bastaba con que alguien creara `LEAD_MAILBOX_TO` para
  * que esta funcion empezara a responder `'sent'` sin enviar nada: el visitante
  * veria su precio y su referencia, nadie recibiria el lead, y no habria ni una
@@ -78,13 +78,43 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation((linea: unknown) => {
     traza.push(String(linea))
   })
+  // La función está apagada por defecto mientras la calculadora siga retirada: el
+  // resto de las pruebas comprueban el motor, así que la encienden.
+  process.env.CALCULADORA_ACTIVA = 'true'
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
-  delete process.env.RESEND_API_KEY
-  delete process.env.RESEND_FROM
+  delete process.env.CALCULADORA_ACTIVA
+  for (const nombre of ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_SENDER']) {
+    delete process.env[nombre]
+  }
   delete process.env.LEAD_MAILBOX_TO
+})
+
+describe('quote · apagada mientras la calculadora esté retirada', () => {
+  it.each([undefined, '', 'false', '1', 'TRUE'])(
+    'con CALCULADORA_ACTIVA=%j responde 404 sin cuerpo y no lee la petición',
+    async (valor) => {
+      if (valor === undefined) delete process.env.CALCULADORA_ACTIVA
+      else process.env.CALCULADORA_ACTIVA = valor
+      const leida = vi.fn()
+      const peticion = new Request('https://www.secnorthlabs.eu/api/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      vi.spyOn(peticion, 'text').mockImplementation(leida)
+      vi.spyOn(peticion, 'json').mockImplementation(leida)
+
+      const respuesta = await handler(peticion)
+
+      expect(respuesta.status).toBe(404)
+      expect(await respuesta.text()).toBe('')
+      expect(leida).not.toHaveBeenCalled()
+      expect(traza).toEqual([])
+    },
+  )
 })
 
 describe('quote · la entrega no implementada no puede declararse hecha', () => {
@@ -96,13 +126,15 @@ describe('quote · la entrega no implementada no puede declararse hecha', () => 
     expect(datos.delivery).toBe('skipped')
   })
 
-  it('CON las tres variables definidas sigue respondiendo skipped', async () => {
+  it('CON el entorno de correo completo definido sigue respondiendo skipped', async () => {
     // Este es el escenario que fallaba: el dia que exista el buzon de ingestion,
     // la funcion NO puede empezar a decir «enviado» solo porque el entorno este
     // completo. Mientras el TODO de la entrega siga abierto, la respuesta honesta
     // es 'skipped'.
-    process.env.RESEND_API_KEY = 're_prueba'
-    process.env.RESEND_FROM = 'ISN Labs Web <web@secnorthlabs.eu>'
+    process.env.MS_TENANT_ID = '11111111-2222-3333-4444-555555555555'
+    process.env.MS_CLIENT_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    process.env.MS_CLIENT_SECRET = 'secreto-de-prueba-no-real'
+    process.env.MS_SENDER = 'web@secnorthlabs.eu'
     process.env.LEAD_MAILBOX_TO = 'leads-ingest@secnorthlabs.eu'
 
     const llamada = vi.fn()
@@ -113,7 +145,7 @@ describe('quote · la entrega no implementada no puede declararse hecha', () => 
 
     expect(datos.delivery).toBe('skipped')
     // Y no se ha intentado enviar nada, que es la otra mitad de la afirmacion:
-    // 'skipped' con una llamada a Resend detras seria igual de mentira.
+    // 'skipped' con una llamada a Microsoft detras seria igual de mentira.
     expect(llamada).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { configuracionMicrosoftValida } from './_correo.ts'
 
 /**
  * Piezas compartidas por las funciones de ingestión.
@@ -137,6 +138,53 @@ export const textoLargo = (max: number) =>
     .refine((v) => UNA_LINEA.test(v.replace(/[\n\t]/g, '')), 'valor')
 
 /**
+ * Lee el cuerpo sin pasar de `maximoBytes`; `null` si se pasa.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Antes se hacía `await request.text()` y después se comparaba `texto.length`: el
+ * tope se aplicaba cuando el cuerpo entero ya estaba en memoria, así que no acotaba
+ * nada, y `.length` cuenta caracteres, no bytes (un texto de 20 000 `ñ` mide 40 000
+ * bytes). Ahora se rechaza por `Content-Length` sin leer y -porque esa cabecera la
+ * declara quien envía y puede faltar o mentir- también se corta la lectura en cuanto
+ * los bytes recibidos pasan del tope.
+ *
+ * Es la misma lectura que ya tenía `csp-report`; vive aquí para que las funciones
+ * compartan una sola y no haya que corregir el mismo fallo dos veces.
+ * ═══════════════════════════════════════════════════════════════════════════
+ */
+export async function leerCuerpoAcotado(
+  request: Request,
+  maximoBytes: number,
+): Promise<string | null> {
+  const declarado = Number(request.headers.get('content-length'))
+  if (Number.isFinite(declarado) && declarado > maximoBytes) return null
+
+  const lector = request.body?.getReader()
+  if (!lector) return ''
+
+  const trozos: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await lector.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maximoBytes) {
+      await lector.cancel().catch(() => {})
+      return null
+    }
+    trozos.push(value)
+  }
+
+  const entero = new Uint8Array(total)
+  let desplazamiento = 0
+  for (const trozo of trozos) {
+    entero.set(trozo, desplazamiento)
+    desplazamiento += trozo.byteLength
+  }
+  return new TextDecoder().decode(entero)
+}
+
+/**
  * Comprobaciones que preceden a cualquier validación de contenido.
  *
  * Devuelve una `Response` si hay que rechazar, o el cuerpo ya parseado.
@@ -153,13 +201,8 @@ export async function validarPeticion(
     return { rechazo: error('validation', 415) }
   }
 
-  const declarado = Number(request.headers.get('content-length') ?? '0')
-  if (declarado > TAMANO_MAXIMO_BYTES) return { rechazo: error('validation', 413) }
-
-  const texto = await request.text()
-  // Se comprueba también el tamaño real: `Content-Length` lo pone el cliente y
-  // puede mentir o faltar.
-  if (texto.length > TAMANO_MAXIMO_BYTES) return { rechazo: error('validation', 413) }
+  const texto = await leerCuerpoAcotado(request, TAMANO_MAXIMO_BYTES)
+  if (texto === null) return { rechazo: error('validation', 413) }
 
   // Mismo origen. `Sec-Fetch-Site` lo pone el navegador y no se puede falsear
   // desde JavaScript de página; `Origin` sí, pero sumarlos sube el coste de un
@@ -209,13 +252,23 @@ export function referenciaCorta(submissionId: string): string {
  * Mezclarlos obligaría a elegir entre un buzón humano lleno de adjuntos JWE o un
  * importador tropezando con mensajes que no sabe leer.
  */
-export const buzonContacto = () => process.env.CONTACT_MAILBOX_TO
+export const buzonContacto = () => process.env.CONTACT_MAILBOX_TO?.trim()
 
 /** Buzón de ingestión de la calculadora, que lee el importador local. */
-export const buzonIngestion = () => process.env.LEAD_MAILBOX_TO
+export const buzonIngestion = () => process.env.LEAD_MAILBOX_TO?.trim()
 
 /** Etiqueta de entorno para asunto, cabeceras y trazas. Nunca lleva datos. */
 export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
+
+/**
+ * Un **único** correo de destino: sin `,` ni `;` (listas) ni `<` `>` («Nombre
+ * <a@b.es>»). Graph recibe la dirección tal cual y, con cualquiera de esas
+ * formas, responde 400 a todos los envíos: sin esta comprobación, una coma de más
+ * en `CONTACT_MAILBOX_TO` daría un 503 con traza `fallo_correo_400` en cada
+ * consulta, difícil de distinguir de una caída de Microsoft. Así el error se ve el
+ * primer día y con su propia traza (`config_invalida`, ver `contact.ts`).
+ */
+const DESTINO = /^[^\s@,;<>/\\?#%]+@[^\s@,;<>/\\?#%]+\.[^\s@,;<>/\\?#%]+$/
 
 /**
  * `true` si están las claves necesarias para enviar al buzón indicado.
@@ -227,9 +280,37 @@ export const entorno = () => process.env.MAIL_ENVIRONMENT ?? 'development'
  * Se pregunta por un buzón concreto y no en general porque contacto y
  * calculadora tienen destinatarios distintos: tener configurado el de contacto
  * no autoriza a enviar cotizaciones a ninguna parte.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Se comprueba el **formato** de las variables de Microsoft, no solo que
+ * existan: el tenant y el remitente se pegan en la ruta de las URL de Entra y de
+ * Graph, y un valor con `/` o `..` cambiaría a qué recurso se llama. Un error de
+ * pegado en el panel de Netlify acaba aquí, en modo prueba y a la vista, y no en
+ * una petición rara a Microsoft.
+ * ═══════════════════════════════════════════════════════════════════════════
  */
 export function puedeEnviarCorreo(buzon: string | undefined): buzon is string {
-  return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM && buzon)
+  // El formato de las variables de Microsoft se decide en `_correo.ts`, que es
+  // quien construye las URL: aquí solo el destino, que es de cada flujo.
+  return DESTINO.test(buzon ?? '') && configuracionMicrosoftValida()
+}
+
+/**
+ * `true` si **no hay nada** configurado para enviar: ni el buzón ni ninguna de las
+ * cuatro variables de Microsoft. Es el modo prueba de verdad (el contenedor de
+ * revisión, un deploy preview sin credenciales).
+ *
+ * Distingue ese caso del de la configuración **a medias o mal formada**, que no es
+ * un modo prueba sino un error: si ambos se trataran igual, un GUID mal pegado en
+ * producción respondería `ok: true, delivery: 'skipped'` a cada visitante, sin
+ * enviar nada y con una traza idéntica a la del modo prueba buscado. Quien llama
+ * decide la respuesta; esto solo lee, y nunca devuelve ni registra los valores.
+ */
+export function correoSinConfigurar(buzon: string | undefined): boolean {
+  const nombres = ['MS_TENANT_ID', 'MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_SENDER']
+  return [buzon, ...nombres.map((nombre) => process.env[nombre])].every(
+    (valor) => (valor ?? '').trim() === '',
+  )
 }
 
 /**

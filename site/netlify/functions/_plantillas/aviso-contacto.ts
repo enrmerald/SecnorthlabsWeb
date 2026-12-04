@@ -2,7 +2,7 @@
  * Aviso interno de un envío del formulario de contacto.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * Este correo lo lee una persona en `info@secnorthlabs.eu`, así que sí lleva
+ * Este correo lo lee una persona en `operaciones@secnorthlabs.eu`, así que sí lleva
  * los datos del formulario en claro y sí lleva la marca. Es un correo distinto
  * del de ingestión de la calculadora (MIG-02 §10), que va cifrado a un buzón
  * que lee un programa y no debe contener ni un dato personal legible.

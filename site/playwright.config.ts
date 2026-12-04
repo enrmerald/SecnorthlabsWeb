@@ -21,6 +21,10 @@ export default defineConfig({
 
   webServer: {
     command: 'node scripts/static-server.mjs out',
+    // `/api/quote` responde 404 salvo con esta variable (la calculadora esta
+    // retirada). Las pruebas de la funcion siguen cubriendo el motor, asi que la
+    // encienden solo aqui; el servidor de revision de Docker no la lleva.
+    env: { CALCULADORA_ACTIVA: 'true' },
     // La Home, que es la raiz: el espanol se sirve sin prefijo. Con `/es/` esto
     // solo funcionaba porque la redireccion de legado lo llevaba hasta aqui, y
     // se quedaria colgado los 60 segundos el dia que esa regla se retire.

@@ -3,7 +3,7 @@
  *
  * `pnpm correos:preview` escribe los HTML en `.correos/` para abrirlos en el
  * navegador. Existe porque la única alternativa era mandarse correos de prueba a
- * uno mismo con datos inventados, y eso gasta cuota de Resend, ensucia el buzón
+ * uno mismo con datos inventados, y eso gasta cuota de envío de Microsoft, ensucia el buzón
  * de atencion y hace lentísimo cualquier ajuste de maquetación.
  *
  * ⚠️ El navegador NO es un cliente de correo. Esto sirve para el contenido, los

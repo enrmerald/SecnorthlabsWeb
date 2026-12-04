@@ -23,6 +23,12 @@ on:
   push:
     branches: [main]
 
+# Permisos minimos del GITHUB_TOKEN para todos los jobs. Sin esto el token hereda
+# el valor por defecto del repositorio, que puede incluir escritura. Este workflow
+# solo lee el codigo y sube un informe como artefacto (que no necesita permisos).
+permissions:
+  contents: read
+
 # Un empuje nuevo cancela la ejecucion anterior de la misma rama: revisar el
 # resultado de un commit que ya nadie va a mirar solo gasta minutos.
 concurrency:
@@ -40,15 +46,22 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v4
+      # Las acciones van fijadas por SHA de commit, con la version en el comentario:
+      # una etiqueta (`@v4`) se puede mover y ejecutar codigo distinto del revisado.
+      # Dependabot (package-ecosystem github-actions) actualiza el SHA y el comentario.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # El workflow no hace `git push`: no hay motivo para dejar el token
+          # guardado en .git/config, donde lo leeria cualquier paso posterior.
+          persist-credentials: false
 
-      # Corepack respeta el `packageManager` de package.json (pnpm 11.5.0), asi
+      # Corepack respeta el `packageManager` de package.json (pnpm 12.6.0), asi
       # que la version no se declara dos veces.
       - name: Habilitar corepack
         run: corepack enable
         working-directory: .
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Del propio `engines`, para que no pueda divergir de lo que se usa en
           # local ni de `NODE_VERSION` de netlify.toml.
@@ -58,6 +71,38 @@ jobs:
 
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
+
+      # Tercera capa de la barrera de cadena de suministro: ninguna version del
+      # lockfile con menos de 7 dias sin excepcion escrita. Va justo tras instalar
+      # y antes de gastar minutos en el build: si falla, nada mas importa.
+      - name: Antiguedad minima de las dependencias
+        run: pnpm check:age
+
+      # Avisos de seguridad conocidos en lo que SE DESPLIEGA. Solo produccion: las
+      # herramientas de desarrollo no llegan al artefacto ni a las funciones, y un
+      # aviso en ellas no debe bloquear una correccion urgente. Falla desde `high`.
+      - name: Auditoria de dependencias de produccion
+        run: pnpm audit --prod --audit-level=high
+
+      # Imagenes derivadas de `site/assets/images/`. Codificarlas (AVIF y WebP en siete
+      # anchos) tarda ~7,5 min en este runner, y `pnpm typecheck` y `pnpm build` las
+      # necesitan: sin cache el job gastaba ~15 min en recodificar lo mismo dos veces y
+      # los e2e se quedaban sin margen (limite de 20 min). `scripts/images-build.mjs` ya es
+      # incremental dentro de un mismo job (la segunda ejecucion tarda ~1 s); esta cache
+      # lo hace tambien entre ejecuciones.
+      #
+      # La clave es EXACTA y no hay `restore-keys`: si cambia un original o el script, se
+      # regenera todo en lugar de arrancar de una cache parcial de otra version. Solo
+      # contiene imagenes derivadas de ficheros del repositorio, nunca secretos, y
+      # `images-build.mjs` ademas comprueba el hash de cada original y que existan todas
+      # las variantes antes de reutilizar nada.
+      - name: Cache de imagenes procesadas
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            site/public/img
+            site/.cache/images
+          key: imagenes-${{ runner.os }}-${{ hashFiles('site/assets/images/**', 'site/scripts/images-build.mjs') }}
 
       # ── Rapido primero: falla en segundos y senala la linea ──
       - name: Lint
@@ -100,7 +145,7 @@ jobs:
       # ocupa espacio de artefactos.
       - name: Informe de Playwright
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
           path: site/playwright-report/

@@ -61,6 +61,22 @@ const cotizar = (request: APIRequestContext, cuerpo: unknown) =>
     headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
   })
 
+test.describe('URL por defecto de las funciones', () => {
+  // Con `config.path`, Netlify sirve cada función solo en su ruta pública. Aquí
+  // se comprueba que el servidor de `pnpm preview` se comporta igual: lo que no
+  // puede es ofrecer una puerta lateral que en producción no existe, porque el
+  // límite de peticiones solo cubre la ruta pública.
+  for (const nombre of ['contact', 'quote', 'csp-report']) {
+    test(`/.netlify/functions/${nombre} no responde`, async ({ request }) => {
+      const respuesta = await request.post(`/.netlify/functions/${nombre}`, {
+        data: {},
+        headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
+      })
+      expect(respuesta.status()).toBe(404)
+    })
+  }
+})
+
 test.describe('POST /api/quote', () => {
   test('el caso de oro del Excel da 815 – 900 € y tamaño S', async ({ request }) => {
     // Es la prueba que de verdad importa: si el precio cambia, algo se ha roto

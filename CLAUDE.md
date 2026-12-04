@@ -14,8 +14,8 @@ sobrescribas.
 Una carpeta de codigo y varias de apoyo, sin workspace que las una:
 
 - **`site/`** - **todo el sitio**. Next.js 16 (App Router) con `output: 'export'`,
-  las 37 paginas estaticas, las dos Netlify Functions de ingestion y el motor
-  PBCG. Aqui ocurre todo el desarrollo.
+  las 37 paginas estaticas, las tres Netlify Functions (contacto, calculadora y
+  receptor de informes CSP) y el motor PBCG. Aqui ocurre todo el desarrollo.
 - **`contracts/`** - contrato de ingestion para EspoCRM, mapeo de enums y los
   vectores de oro del PBCG, compartidos con el servicio local de importacion, que
   es externo a este repositorio.
@@ -26,8 +26,8 @@ Una carpeta de codigo y varias de apoyo, sin workspace que las una:
   hoy. No comparte codigo con nada y no entra en ningun build.
 - **`Dockerfile` + `docker-compose.yml`** (raiz) - **servidor de revision
   interno**, no el despliegue. Compila `site/` dentro de la imagen y sirve `out/`
-  mas las dos funciones con `scripts/static-server.mjs`. Va con
-  `PREVIEW_NOINDEX=1` y sin claves de Resend, asi que los formularios calculan de
+  mas las funciones con `scripts/static-server.mjs`. Va con
+  `PREVIEW_NOINDEX=1` y sin las credenciales de Microsoft (`MS_*`), asi que los formularios calculan de
   verdad y avisan en pantalla de que no han registrado ni enviado nada.
   **Solo red interna**: lleva contenido sin aprobar y texto legal sin revisar.
 - **`claves/`** - material criptografico. **Nunca en git** (ver `.gitignore`).
@@ -89,8 +89,10 @@ esta en `site/content/blog/README.md`.
 
 ## Comandos
 
-Todo se instala y compila desde `site/` con **pnpm 11.5.0** (Node 24.18.0, ambos
-fijados en `packageManager`/`engines`). No hay CI todavia.
+Todo se instala y compila desde `site/` con **pnpm 12.6.0** (Node 26.14.0, ambos
+fijados en `packageManager`/`engines`). El CI esta en `.github/workflows/`: `verificar.yml`
+(lint, tipos, pruebas, `check:age`, auditoria de produccion, build, presupuesto de JS y e2e),
+`codeql.yml` y `revision-dependencias.yml`. Ver «Seguridad y cadena de suministro».
 
 ```bash
 cd site
@@ -102,12 +104,13 @@ pnpm preview          # sirve out/ con scripts/static-server.mjs (no existe `nex
 
 pnpm lint             # eslint . --max-warnings=0 (`next lint` no existe en Next 16)
 pnpm typecheck        # tsc --noEmit
-pnpm test             # content:build → vitest run · 222 pruebas en 14 ficheros
-pnpm test:e2e         # playwright test · 400 pruebas en cuatro anchuras, contra out/
+pnpm test             # content:build → vitest run · 344 pruebas en 22 ficheros
+pnpm test:e2e         # playwright test · 416 pruebas en cuatro anchuras, contra out/
 
 pnpm check:i18n       # es.json y en.json, misma estructura de claves
 pnpm check:routes     # ningun RouteId sin registrar, ningun slug duplicado por idioma
-pnpm check:js         # presupuesto de JavaScript por pagina (techo 160 KB gzip; medida real 156,8)
+pnpm check:js         # presupuesto de JavaScript por pagina (techo 160 KB gzip; medida real 146,1)
+pnpm check:age       # ninguna version del lockfile con menos de 7 dias (consulta el registro de npm)
 pnpm verify:architecture  # sin codigo de servidor y sin imports de pbcg/ ni netlify/ desde src/
 pnpm verify:export        # inspecciona out/: artefacto completo y sin filtraciones
 
@@ -161,10 +164,14 @@ interruptor que usan `BLOG_ENABLED` y `CALCULADORA_ACTIVA`.
 pagina, `CalculadoraCliente`, el motor y la funcion `quote` existen y pasan sus
 pruebas; `CALCULADORA_ACTIVA = false` en `routes.ts` la deja fuera del sitio
 mientras Direccion cierra como se calcula el presupuesto (29/07/2026). Todos los
-CTA que apuntaban a ella llevan al formulario de contacto. Para reactivarla:
-poner `true` y devolver esos CTA (barra, Home, MSSP IT, catalogo IT y articulos),
+CTA que apuntaban a ella llevan al formulario de contacto. Mientras tanto `/api/quote`
+responde 404 (salvo con la variable de entorno `CALCULADORA_ACTIVA=true`, que solo
+ponen las pruebas e2e). Para reactivarla:
+poner `true` -en `routes.ts` **y** como variable de entorno en Netlify- y devolver esos CTA (barra, Home, MSSP IT, catalogo IT y articulos),
 la entrada de `check:js` y las pruebas retiradas de `e2e/contexto-no-seguro.spec.ts`
-y `e2e/movil.spec.ts`.
+y `e2e/movil.spec.ts`. La funcion `quote` no tiene limite de peticiones propio (el plan
+Free admite 2 reglas y las usan `contact` y `csp-report`): al reactivarla hay que decidir
+que regla se cede o pasar a un plan con mas.
 
 **El sitio se publica en espanol y se sirve en la raiz del dominio**
 (`https://secnorthlabs.eu/contacto/`, no `/es/contacto/`). Decision de
@@ -252,6 +259,38 @@ enviar JavaScript. `check:js` pone el techo en 160 KB gzip por pagina, y como la
 15 paginas se resuelven con una sola ruta atrapatodo, **todas cargan los mismos
 chunks**: dividir por pagina no sirve.
 
+## Seguridad y cadena de suministro
+
+**Funciones.** Cada una declara su ruta publica y su limite en su propio
+`export const config` (`path` y `rateLimit`), no en `netlify.toml`: Netlify no admite
+limites de funciones en ese fichero, y con `path` la funcion solo responde en la ruta
+publica, no en `/.netlify/functions/<nombre>`. Antes habia redirecciones `/api/*` con el
+limite colgando de ellas, y llamar a la URL de la funcion directamente lo esquivaba.
+`contact`: 20 por minuto y por IP; `csp-report`: 60. `rutas.test.ts` lo fija. **Solo se
+puede comprobar de verdad en un deploy preview**: que `/.netlify/functions/contact`
+da 404 y que mas de 20 peticiones por minuto a `/api/contact` reciben 429.
+
+**Cabeceras.** `netlify.toml` lleva una `Content-Security-Policy` **en bloqueo** con solo
+`object-src`, `base-uri`, `frame-ancestors` y `form-action` (no listan hosts, asi que no
+pueden romper una pagina), y la politica completa en `Report-Only` con sumidero en
+`/api/csp-report`. Con 'unsafe-inline' obligado por Next, un `script-src` en bloqueo no
+protegeria lo que parece. Antes de pasar la completa a bloqueo hay que anadir los hosts
+de Cookiebot; `scripts/netlify-cabeceras.test.mjs` fija el contenido.
+
+**Dependencias.** Ninguna version con menos de 7 dias entra en el lockfile: tres capas
+(pnpm `minimumReleaseAge`, cooldown de Dependabot y `pnpm check:age` en CI). Detalle y
+como pedir una excepcion en `site/CLAUDE.md`. `pnpm audit --prod --audit-level=high` va en
+el CI. Los `overrides` de `pnpm-workspace.yaml` (transitivas con aviso) no los mantiene
+Dependabot: cada uno lleva su motivo y se retira a mano.
+
+**CI.** Las acciones van fijadas por SHA con la version en el comentario, con permisos
+minimos y sin guardar credenciales (`workflows.test.mjs` lo fija). Al anadir una accion
+nueva, fijala por SHA: Dependabot la mantiene.
+
+**Canal de aviso.** `SECURITY.md` y `site/public/.well-known/security.txt` (RFC 9116).
+⚠️ `security.txt` **caduca** el 2027-04-29: una prueba falla cuando pasa su fecha. Renuevalo
+antes.
+
 ## El motor PBCG y las funciones de ingestion
 
 **Variante hibrida** (decision de Direccion del 28/07/2026, MIG-02 §0.4): el
@@ -264,18 +303,19 @@ que Netlify clona. Es el coste asumido, documentado en ISNLA-DOC-0008-REQ-01 §0
 |---|---|
 | Motor PBCG (`site/pbcg/src/`: `calculate.ts`, `config.ts`, `schemas.ts`, `types.ts`, `contrato.ts`) | ✅ Implementado y probado contra el «caso de oro» del Excel (37 pruebas) |
 | `POST /api/quote` y `POST /api/contact` (`site/netlify/functions/`) | ✅ Validacion, antispam, calculo, respuesta y registro sin datos personales |
-| Envio del aviso de contacto a `info@` por Resend | ✅ `_correo.ts` (API REST con `fetch`, sin SDK) y `_plantillas/aviso-contacto.ts` (ES y EN). Necesita `RESEND_API_KEY`, `RESEND_FROM` y `CONTACT_MAILBOX_TO` |
-| Entrega del lead de la calculadora: firma JWS Ed25519, cifrado JWE RSA-OAEP-256 y envio al buzon de ingestion | ⬜ **Pendiente** - hay un `TODO` en `quote.ts`. Bloqueado por el buzon `leads-ingest@` y las claves (REQ-01, bloques B y C). Mientras siga abierto, `quote.ts` fija `enviado = false` y responde siempre `delivery: 'skipped'`: **no puede derivarse del entorno**, o el dia que exista `LEAD_MAILBOX_TO` diria «enviado» sin enviar nada. Lo cubre `quote.test.ts` |
+| Envio del aviso de contacto a `operaciones@` por Microsoft Graph | ✅ `_correo.ts` (Entra ID `client_credentials` y `sendMail` por `fetch`, sin SDK) y `_plantillas/aviso-contacto.ts` (ES y EN). Necesita `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MS_SENDER` (buzon compartido `web@`) y `CONTACT_MAILBOX_TO`; **sin ninguna**, modo prueba (200 `skipped`); con la configuracion a medias o mal formada (un GUID mal pegado, un destino con coma) responde 503 y registra `config_invalida`, para no perder consultas en silencio. ⚠️ Sin vuelta atras: **no fusionar a `main` hasta que esas variables esten en Netlify**, o el formulario de produccion responde «modo prueba» y no envia nada |
+| Entrega del lead de la calculadora: firma JWS Ed25519, cifrado JWE RSA-OAEP-256 y envio al buzon de ingestion | ⬜ **Pendiente** - hay un `TODO` en `quote.ts`. Bloqueado por el buzon `leads-ingest@` y las claves (REQ-01, bloques B y C). **Resend esta descartado tambien para este flujo** (decision del 03/12/2026): el transporte se decidira cuando se desbloquee, y lo natural es reutilizar `_correo.ts` con otro buzon y otro ambito RBAC. Mientras siga abierto, `quote.ts` fija `enviado = false` y responde siempre `delivery: 'skipped'`: **no puede derivarse del entorno**, o el dia que exista `LEAD_MAILBOX_TO` diria «enviado» sin enviar nada. Lo cubre `quote.test.ts` |
 | Ingestion en EspoCRM | Fuera de este repositorio: correo cifrado a un importador local. El contrato esta en `contracts/` |
 
 **Son dos buzones distintos, y el correo que va a cada uno es distinto.**
-`CONTACT_MAILBOX_TO` (`info@secnorthlabs.eu`) lo lee una persona: recibe el aviso
+`CONTACT_MAILBOX_TO` (`operaciones@secnorthlabs.eu`) lo lee una persona: recibe el aviso
 maquetado, con los datos en claro y `Reply-To` apuntando al visitante.
 `LEAD_MAILBOX_TO` (`leads-ingest@`) lo lee un programa: recibe el sobre cifrado
 de MIG-02 §9, sin un solo dato legible. Cifrar el primero lo dejaria inutil para
 quien tiene que atender la consulta; maquetar el segundo solo serviria para colar
-datos personales donde no deben estar. El coste del primero es que **Resend trata
-datos personales en claro**, y por eso el asunto y las trazas siguen sin llevar
+datos personales donde no deben estar. El coste del primero es que **Microsoft 365
+trata datos personales en claro** -como encargado del tratamiento, en el propio
+tenant-, y por eso el asunto y las trazas siguen sin llevar
 ninguno (decision de Direccion del 30/07/2026).
 
 **Reglas que no se negocian:**
@@ -297,3 +337,29 @@ El codigo, los comentarios, los nombres de componentes y los de fichero estan en
 **espanol**. Manten esa convencion al anadir codigo. Los comentarios explican
 **por que**, no que hace la linea de al lado: cuando una decision tiene una
 alternativa evidente que se descarto, el comentario dice cual y por que.
+
+## graphify
+
+Herramienta **local y opcional**: si `graphify-out/` existe en tu copia, es un grafo
+de conocimiento del repositorio (nodos centrales, comunidades y relaciones entre
+ficheros). **No se versiona**: `/graphify-out/` esta en `.gitignore`, es salida
+generada con su propia cache y cada persona la construye en su maquina. Tampoco se
+versiona `.claude/` (hooks y skill de graphify, que fallarian donde no este la
+herramienta). Si no existe el grafo, ignora esta seccion y busca en el codigo como
+siempre.
+
+Reglas, solo cuando `graphify-out/graph.json` existe:
+
+- Antes del primer grep, busqueda o lectura de codigo fuente para una pregunta sobre
+  el codigo, ejecuta `graphify query "<pregunta>"`, y pon esta regla en el prompt de
+  todo subagente que explore codigo. Lee ficheros en bruto solo para las lineas que el
+  grafo o una lectura previa ya hayan localizado. Usa `graphify path "<A>" "<B>"` para
+  relaciones y `graphify explain "<concepto>"` para conceptos concretos: devuelven un
+  subgrafo acotado, normalmente mucho mas pequeno que `GRAPH_REPORT.md` o un grep.
+- Si existe `graphify-out/wiki/index.md`, usalo para navegar a grandes rasgos en lugar
+  de recorrer el codigo.
+- Lee `graphify-out/GRAPH_REPORT.md` solo para una revision de arquitectura amplia o
+  cuando `query`/`path`/`explain` no den contexto suficiente.
+- Tras modificar codigo, ejecuta `graphify update .` para mantener el grafo al dia (solo
+  AST, sin coste de API).
+- El grafo puede estar desfasado respecto al codigo: ante una duda, manda el fichero.

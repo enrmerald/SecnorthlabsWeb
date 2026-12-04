@@ -20,6 +20,9 @@
 /public/img
 /src/generated
 
+# cache de `pnpm images:build` (hashes de los originales ya procesados)
+/.cache
+
 # next.js
 /.next/
 /out/

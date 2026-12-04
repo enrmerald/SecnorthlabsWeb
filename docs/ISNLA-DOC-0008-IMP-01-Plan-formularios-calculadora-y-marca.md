@@ -22,9 +22,9 @@ Tres formas de resolverlo, y solo una es aceptable:
 |---|---|
 | Meter el motor en el cliente «solo para probar» | ❌ Publica las tarifas y el algoritmo. Y el guardián de `verify:architecture` lo rompería, con razón. Lo temporal se queda |
 | Simular el precio con números inventados | ❌ Lo que se enseñe no sería el precio real, así que la prueba no prueba nada |
-| **Netlify Function que calcula, con el correo desactivado si no hay claves** | ✅ El precio es el real, el motor sigue en servidor, y no hace falta Resend ni buzón para probar |
+| **Netlify Function que calcula, con el correo desactivado si no hay claves** | ✅ El precio es el real, el motor sigue en servidor, y no hacen falta credenciales de correo ni buzón para probar |
 
-**Se implementa la tercera.** La función detecta que no hay `RESEND_API_KEY` y entra en **modo prueba**: calcula, devuelve el precio y **dice explícitamente en la respuesta que no ha enviado nada**. La interfaz lo muestra como un aviso visible, para que nadie confunda una demo con un lead capturado.
+**Se implementa la tercera.** La función detecta que no hay credenciales de correo y entra en **modo prueba**: calcula, devuelve el precio y **dice explícitamente en la respuesta que no ha enviado nada**. La interfaz lo muestra como un aviso visible, para que nadie confunda una demo con un lead capturado.
 
 Se prueba en local con `netlify dev`, que sirve `out/` y las funciones a la vez.
 
@@ -129,7 +129,7 @@ site/netlify.toml                   redirects, cabeceras, caché
 4. Esquema `zod` con `.strict()`: cualquier clave desconocida es `400`.
 5. Antispam: honeypot y tiempo mínimo. Éxito silencioso, para no darle pistas al bot.
 6. **Calcula** con el motor de `pbcg/`.
-7. Si hay claves de Resend: firma, cifra y envía. Si no: **modo prueba**.
+7. Si hay transporte de correo configurado: firma, cifra y envía. Si no: **modo prueba**.
 8. Responde con el `PublicQuoteDto` y una referencia corta.
 
 ### El modo prueba
@@ -216,7 +216,7 @@ E2E nuevas:
 
 | Fuera de este plan | Por qué |
 |---|---|
-| Envío real a Resend | Faltan buzón y verificación del dominio |
+| Envío real del lead | Faltan buzón y verificación del dominio |
 | Cifrado JWE y firma JWS | Se añade cuando el envío sea real |
 | Escritura en EspoCRM | La hace el servicio local, y los 15 campos siguen sin verificar |
 | Migración de los 26 artículos | Paso siguiente |

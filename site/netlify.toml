@@ -11,59 +11,29 @@
   functions = "netlify/functions"
 
 [build.environment]
-  NODE_VERSION = "24.18.0"
-  PNPM_VERSION = "11.5.0"
+  NODE_VERSION = "26.14.0"
+  PNPM_VERSION = "12.6.0"
   # No es opcional: sin ella el plugin de Next puede intentar montar funciones
   # para SSR y convertir en hibrido lo que queremos estatico.
   NETLIFY_NEXT_PLUGIN_SKIP = "true"
 
 # ── Rutas de las funciones ───────────────────────────────────────────────────
-# El navegador llama a /api/*, del mismo origen: sin CORS y sin preflight.
+# NO hay redirecciones /api/* aqui, y es deliberado. Cada funcion declara su ruta
+# publica con `config.path` (/api/contact, /api/quote, /api/csp-report) y Netlify
+# la sirve solo ahi: la URL por defecto /.netlify/functions/<nombre> deja de estar
+# activa. Las redirecciones que habia reescribian a esa URL por defecto, asi que
+# con `path` dejarian de funcionar, y el limite de peticiones colgaba de la
+# redireccion: llamando a la funcion directamente se esquivaba.
+#
+# El limite de peticiones (`rateLimit`) tambien esta en el codigo de cada funcion,
+# porque Netlify no admite limites de funciones en este fichero. Segun la cadena de
+# peticiones de Netlify, el limite se evalua antes de ejecutar la funcion y las
+# funciones antes que las redirecciones, asi que la regla /* -> /404/ del final no
+# las tapa. El navegador llama a /api/*, del mismo origen: sin CORS y sin preflight.
+#
 # No hay `signed =`: el sitio y las funciones estan en el mismo proyecto, asi que
 # no hay salto entre sitios que firmar, y la firma JWS de Netlify solo funciona
 # proxificando a sitios externos.
-
-[[redirects]]
-  from = "/api/quote"
-  to = "/.netlify/functions/quote"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/csp-report"
-  to = "/.netlify/functions/csp-report"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/contact"
-  to = "/.netlify/functions/contact"
-  status = 200
-  force = true
-
-  # Limite en el borde: corta el abuso ANTES de que se invoque la funcion, asi
-  # que no gasta ejecuciones ni cuota de Resend.
-  #
-  # ⚠️ El plan Free admite **2 reglas por proyecto** definidas en codigo (5 en
-  # Pro, 100 solo en Enterprise con HP Edge). Esta es la primera; la segunda
-  # queda reservada para /api/quote cuando la calculadora vuelva. No se pueden
-  # anadir mas sin cambiar de plan.
-  #
-  # 20 peticiones por minuto y por IP es el valor de MIG-02 §7.2. Es holgado a
-  # proposito: detras de una misma IP puede haber una oficina entera con NAT, y
-  # un limite estrecho cortaria a personas reales sin decirles por que. Lo que
-  # filtra el envio automatizado no es esto, sino el honeypot y la comprobacion
-  # de tiempo de la funcion; esto solo pone un techo al volumen.
-  #
-  # `window_size` admite entre 1 y 180 segundos: un limite de negocio mas largo
-  # -«5 solicitudes cada 10 minutos»- no cabe aqui y tendria que aplicarlo la
-  # funcion.
-  [redirects.rate_limit]
-    window_limit = 20
-    window_size = 60
-    # `["domain"]` a secas es solo de Enterprise. Con ip+domain, el limite se
-    # cuenta por visitante, que es lo que se quiere.
-    aggregate_by = ["ip", "domain"]
 
 # ── Redirecciones desde la SPA anterior (Fase 7.1) ───────────────────────────
 # Las URLs que hoy estan indexadas NO pueden devolver 404. Inventario tomado del
@@ -273,6 +243,24 @@
     # nombre del grupo se declare aqui; el `report-uri` clasico apunta a la misma
     # funcion y cubre a los navegadores que aun no implementan la Reporting API.
     Reporting-Endpoints = "csp=\"/api/csp-report\""
+    # CSP EN BLOQUEO, solo las cuatro directivas que no dependen de medir trafico.
+    # Ninguna lista hosts, asi que no hay nada que pueda romper una pagina por
+    # olvidar uno, y las cuatro estan comprobadas contra el sitio:
+    #
+    #   object-src 'none'   el sitio no usa <object>, <embed> ni <applet>.
+    #   base-uri 'self'     nada usa <base>; impide que una inyeccion de HTML
+    #                       reescriba la base de las URLs relativas.
+    #   frame-ancestors 'none'  nadie enmarca el sitio. Es la version moderna de
+    #                       X-Frame-Options: DENY, que se mantiene para los
+    #                       navegadores que no entienden la CSP.
+    #   form-action 'self'  los dos formularios mandan con fetch al mismo origen;
+    #                       sin JavaScript el envio nativo iria a la propia pagina.
+    #
+    # Lo demas (script-src, connect-src, img-src...) sigue en Report-Only mas abajo:
+    # ahi si hay que medir antes. Con 'unsafe-inline' obligado por Next, un script-src
+    # en bloqueo no daria la proteccion que parece. Cuando se pase a bloqueo, esta
+    # cabecera se absorbe en la completa.
+    Content-Security-Policy = "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     # CSP en modo informe primero. NO se pasa a bloqueo sin medir con trafico
     # real: una CSP escrita de memoria rompe la pagina en silencio.
     #
@@ -395,6 +383,16 @@
 [[headers]]
   for = "/*.html"
   [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+# security.txt (RFC 9116): texto plano y UTF-8 explicitos. La cabecera global lleva
+# `X-Content-Type-Options: nosniff`, asi que un tipo equivocado no se corregiria en
+# el navegador. Se revalida siempre: cuando se renueva la fecha de caducidad no debe
+# quedarse la vieja en cache.
+[[headers]]
+  for = "/.well-known/security.txt"
+  [headers.values]
+    Content-Type = "text/plain; charset=utf-8"
     Cache-Control = "public, max-age=0, must-revalidate"
 
 # ── 404 unica. AL FINAL: Netlify evalua de arriba abajo y una regla comodin por

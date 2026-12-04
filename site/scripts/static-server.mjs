@@ -4,7 +4,7 @@
 // directorio de ficheros. Esto reproduce como los sirve Netlify (trailingSlash,
 // 404 por idioma) para poder revisar el artefacto real antes de desplegarlo.
 import { createServer } from 'node:http'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream, readFileSync, readdirSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
@@ -133,24 +133,36 @@ async function resolveFile(pathname) {
  * Las funciones son handlers `(Request) => Promise<Response>` de la API v2, que
  * es la firma web estandar, asi que se pueden invocar directamente. Se importan
  * con el type stripping nativo de Node, sin build previo.
+ *
+ * La ruta de cada una se lee de su `config.path`, igual que hace Netlify, y no de
+ * una lista escrita aqui: con `path`, la funcion solo responde en esa ruta y no en
+ * `/.netlify/functions/<nombre>`, y una lista paralela podria acabar sirviendo
+ * algo que produccion ya no sirve (o al reves). Una funcion sin `config.path` no
+ * se sirve, como la URL por defecto tampoco.
  */
-const FUNCIONES = {
-  '/api/quote': 'quote',
-  '/api/contact': 'contact',
-  // El sumidero de la CSP. Tiene que estar tambien aqui, o en `pnpm preview` los
-  // informes darian 404 y el navegador se quejaria de la cabecera en cada pagina,
-  // que es justo el ruido que la politica pretende ayudar a eliminar.
-  '/api/csp-report': 'csp-report',
-}
-
+const FUNCIONES = {}
 const cacheFunciones = new Map()
 
-async function cargarFuncion(nombre) {
-  if (!cacheFunciones.has(nombre)) {
-    const ruta = pathToFileURL(join(root, 'netlify', 'functions', `${nombre}.ts`)).href
-    cacheFunciones.set(nombre, (await import(ruta)).default)
+for (const fichero of readdirSync(join(root, 'netlify', 'functions')).sort()) {
+  // Los ficheros con guion bajo son piezas compartidas, no funciones.
+  if (!fichero.endsWith('.ts') || fichero.startsWith('_')) continue
+  const nombre = fichero.slice(0, -3)
+  try {
+    const modulo = await import(pathToFileURL(join(root, 'netlify', 'functions', fichero)).href)
+    if (typeof modulo.config?.path !== 'string') {
+      console.error(`preview · la funcion '${nombre}' no declara config.path: no se sirve`)
+      continue
+    }
+    FUNCIONES[modulo.config.path] = nombre
+    cacheFunciones.set(nombre, modulo.default)
+  } catch (error) {
+    // Fatal, no un aviso: antes se seguia arrancando y la ruta de la funcion caia
+    // al 404 HTML de la pagina, que parece un problema de rutas y no un error de
+    // sintaxis o de importacion. En Netlify una funcion que no carga rompe el
+    // despliegue; el servidor de revision y las pruebas e2e deben fallar igual.
+    console.error(`preview · no se pudo cargar la funcion '${nombre}':`, error)
+    process.exit(1)
   }
-  return cacheFunciones.get(nombre)
 }
 
 /** Traduce la peticion de Node a `Request` y la respuesta de vuelta. */
@@ -166,7 +178,7 @@ async function atenderFuncion(nombre, request, response) {
 
   let resultado
   try {
-    resultado = await (await cargarFuncion(nombre))(peticion)
+    resultado = await cacheFunciones.get(nombre)(peticion)
   } catch (error) {
     console.error(`preview · la funcion "${nombre}" ha fallado:`, error)
     response
