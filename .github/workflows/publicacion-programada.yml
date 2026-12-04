@@ -13,6 +13,13 @@
 # Articulo que depende de esto: `rgpd-registro-actividades-tratamiento-1000-empleados`
 # (date 2026-12-09T07:00:00Z). El cron va 15 minutos despues.
 #
+# FIABILIDAD: GitHub puede retrasar o descartar un cron puntual, y como este solo se
+# dispara una vez al ano no hay un «proximo» que lo compense. Por eso hay un segundo
+# cron de respaldo dos horas despues y el `curl` reintenta los fallos transitorios.
+# Si los dos funcionan, solo hay un build de mas. Si falla, GitHub avisa por correo a
+# quien edito el cron por ultima vez; aun asi, el 09/12 a las 08:00 hay que comprobar
+# a mano que `/blog/rgpd-registro-actividades-tratamiento-1000-empleados/` responde 200.
+#
 # SECRETO: `NETLIFY_BUILD_HOOK` (Settings → Secrets and variables → Actions) con la
 # URL del build hook de Netlify sobre `main`. Quien tenga esa URL puede lanzar
 # builds: no se escribe en el repositorio ni en ningun log.
@@ -32,6 +39,9 @@ on:
   schedule:
     # Minuto 15, hora 7 (UTC), dia 9, mes 12.
     - cron: '15 7 9 12 *'
+    # Respaldo: si el de las 07:15 se descarta, este provoca el build. Si ambos
+    # funcionan, solo hay un build de mas, sin efecto sobre el contenido.
+    - cron: '15 9 9 12 *'
   # Para lanzarlo a mano y comprobar que el build hook responde.
   workflow_dispatch:
 
@@ -58,5 +68,5 @@ jobs:
             echo "Falta el secreto NETLIFY_BUILD_HOOK" >&2
             exit 1
           fi
-          curl --fail --silent --show-error --max-time 30 -X POST -d '{}' "$NETLIFY_BUILD_HOOK"
+          curl --fail --silent --show-error --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors -X POST -d '{}' "$NETLIFY_BUILD_HOOK"
           echo "Build de Netlify solicitado"

@@ -75,6 +75,10 @@ describe('workflows', () => {
     const w = workflows['publicacion-programada.yml']
     // 07:15 UTC, despues de `date: 2026-12-09T07:00:00.000Z` del articulo programado.
     expect(w).toMatch(/cron:\s*'15 7 9 12 \*'/)
+    // Respaldo dos horas despues: un cron anual descartado no tiene «proximo».
+    expect(w).toMatch(/cron:\s*'15 9 9 12 \*'/)
+    // Reintentos del curl ante fallos transitorios del hook.
+    expect(w).toMatch(/curl\b[^\n]*--retry\s+3\b/)
     expect(w).toMatch(/workflow_dispatch:/)
     // El secreto solo entra por `secrets.` y se consume como variable de entorno.
     expect(w).toMatch(/NETLIFY_BUILD_HOOK:\s*\$\{\{\s*secrets\.NETLIFY_BUILD_HOOK\s*\}\}/)
