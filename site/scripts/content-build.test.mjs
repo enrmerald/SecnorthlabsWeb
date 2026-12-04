@@ -1,10 +1,16 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFile, readdir } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// Mismo «ahora» que usa content-build.mjs: si CONTENT_BUILD_NOW esta fijado, el
+// blog.json se compilo con esa fecha y comparar con el reloj real daria falsos fallos.
+const ahora = process.env.CONTENT_BUILD_NOW
+  ? Date.parse(process.env.CONTENT_BUILD_NOW)
+  : Date.now()
 
 // Solo se compilan los idiomas activos (IDIOMAS_ACTIVOS): con el ingles
 // retirado, content/blog/en/ sigue en disco pero blog.json no lo refleja.
@@ -55,7 +61,6 @@ describe('content:build', () => {
 
       // Un articulo no sale si es borrador o si su fecha aun no ha llegado
       // (articulo programado: ver el filtro de fecha en content-build.mjs).
-      const ahora = Date.now()
       const ocultos = (
         await Promise.all(
           ficheros.map(async (f) => {
@@ -74,7 +79,6 @@ describe('content:build', () => {
     const compilado = JSON.parse(
       await readFile(join(root, 'src', 'generated', 'blog.json'), 'utf8'),
     )
-    const ahora = Date.now()
 
     for (const locale of IDIOMAS_ACTIVOS) {
       for (const articulo of compilado[locale]) {
@@ -84,14 +88,17 @@ describe('content:build', () => {
   })
 
   it('rechaza un CONTENT_BUILD_NOW que no es una fecha', () => {
-    expect(() =>
-      execFileSync(process.execPath, [join(root, 'scripts', 'content-build.mjs')], {
-        cwd: root,
-        encoding: 'utf8',
-        stdio: 'pipe',
-        env: { ...process.env, CONTENT_BUILD_NOW: 'manana' },
-      }),
-    ).toThrow(/CONTENT_BUILD_NOW/)
+    const r = spawnSync(process.execPath, [join(root, 'scripts', 'content-build.mjs')], {
+      cwd: root,
+      encoding: 'utf8',
+      env: { ...process.env, CONTENT_BUILD_NOW: 'manana' },
+    })
+
+    // Las tres cosas a la vez: con solo `toThrow`, cualquier otro fallo del build
+    // (un enlace roto, una cabecera mala) pasaba por un rechazo correcto de la fecha.
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('CONTENT_BUILD_NOW')
+    expect(r.stderr).toContain('manana')
   })
 
   // Los dos casos siguientes son de corpus y no dependen de como este escrita la
