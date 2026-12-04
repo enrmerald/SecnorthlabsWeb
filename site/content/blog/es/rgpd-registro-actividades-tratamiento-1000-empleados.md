@@ -99,7 +99,8 @@ Si quieres saber qué tratamientos de tu organización seguirán sujetos a regis
 
 ## Fuentes
 
-- [Dictamen conjunto 01/2025 del CEPD y el SEPD sobre la propuesta de modificación del artículo 30.5](https://www.edpb.europa.eu/system/files/2025-07/edpb_edps_jointopinion_202501_proposalsimplification_en.pdf)
-- [Nota del CEPD sobre el dictamen conjunto, 9 de julio de 2025](https://www.edpb.europa.eu/node/9016_es)
+- [Texto adoptado por el Parlamento Europeo el 24 de noviembre de 2026 (Ómnibus IV)](https://www.europarl.europa.eu/doceo/document/TA-10-2026-0382_EN.html)
+- [Dictamen conjunto 01/2025 del CEPD y el SEPD sobre la propuesta de modificación del artículo 30.5](https://www.edpb.europa.eu/system/files/documents/2025-07/edpb_edps_jointopinion_202501_proposalsimplification_en.pdf)
+- [Nota del CEPD sobre el dictamen conjunto, 9 de julio de 2025](https://www.edpb.europa.eu/news/targeted-modifications-of-the-gdpr-edpb-edps-welcome-simplification-of-record-keeping_en)
 - [PPC Land: texto acordado del nuevo artículo 30.5](https://ppc.land/firms-under-1-000-staff-win-gdpr-records-exemption-in-eu-deal/)
-- [Ayesa365: votación del 24 de noviembre de 2026](https://ayesa365.com/reforma-del-rgpd-2026-menos-burocracia-pero-no-menos-control-sobre-tu-crm/)
+- [Ayesa365: votación del 24 de noviembre de 2026](https://ayesa365.com/reforma-rgpd-2026-crm-dynamics-365/)
