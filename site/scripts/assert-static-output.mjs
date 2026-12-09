@@ -9,6 +9,7 @@
 import { access, readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join, relative, sep } from 'node:path'
+import { decodificar } from './_entidades.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(root, 'out')
@@ -111,16 +112,6 @@ const routesModule = join(root, 'src', 'config', 'routes.ts')
 if (await exists(routesModule)) {
   const { ROUTES, IDIOMAS_ACTIVOS, MULTIIDIOMA, PREFIJO_URL, LOCALES, DEFAULT_LOCALE } =
     await import(pathToFileURL(routesModule).href)
-
-  // React serializa el titulo escapando estos cinco caracteres. Se deshace para
-  // poder comparar contra el mensaje tal cual esta escrito en messages/*.json.
-  const decodificar = (texto) =>
-    texto
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#x27;/g, "'")
 
   const mensajesPorIdioma = new Map()
   /** Titulo que la ruta deberia llevar, leido de los mensajes por su namespace. */
