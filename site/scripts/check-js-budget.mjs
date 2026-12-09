@@ -11,6 +11,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
+import { scriptsConSrc } from './_scripts-html.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(root, 'out')
@@ -96,21 +97,14 @@ for (const { etiqueta, path } of paginas) {
     continue
   }
 
-  // Solo los <script src> que ejecuta un navegador moderno: los que llevan
-  // `noModule` son el bundle de polyfills y solo los descargan los antiguos.
-  const recursos = new Set()
-  for (const coincidencia of html.matchAll(/<script\b[^>]*>/g)) {
-    const etiqueta = coincidencia[0]
-    const src = /src="(\/_next\/static\/[^"]+\.js)"/.exec(etiqueta)?.[1]
-    if (!src || /\bnoModule\b/i.test(etiqueta)) continue
-    recursos.add(src)
-  }
+  // Solo los <script src> que ejecuta un navegador moderno (ver _scripts-html.mjs).
+  const recursos = scriptsConSrc(html)
 
   let total = 0
   for (const recurso of recursos) total += await pesoGzip(recurso.slice(1))
 
   const kb = total / 1024
-  filas.push({ etiqueta, kb, chunks: recursos.size })
+  filas.push({ etiqueta, kb, chunks: recursos.length })
   if (kb > PRESUPUESTO_KB) {
     errores.push(`${etiqueta}: ${kb.toFixed(1)} KB gzip supera el presupuesto de ${PRESUPUESTO_KB} KB`)
   }
